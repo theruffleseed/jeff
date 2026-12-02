@@ -46,8 +46,42 @@
     gap: 18px;
     overflow-y: auto;
   }
-  .brand h1 { font-size: 16px; font-weight: 700; letter-spacing: -0.02em; color: var(--pistachio-dark); }
-  .brand .sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .logo {
+    display:inline-flex; align-items:center; justify-content:center;
+    padding:10px 14px; border-radius:14px;
+    background:var(--pistachio-soft);
+    border:1px solid #dcebd0;
+    margin-bottom:10px;
+  }
+  .logo span {
+    font-size:20px; font-weight:700; letter-spacing:-0.03em;
+    color:var(--pistachio-dark);
+    font-feature-settings:"calt" 1;
+  }
+  .brand .sub {
+    font-size:10px; line-height:1.45; color:var(--muted);
+    letter-spacing:.01em;
+  }
+
+  /* Collapsible sections */
+  .section { border-top:1px solid var(--line); }
+  .section:first-of-type { border-top:0; }
+  .section-toggle {
+    width:100%; display:flex; align-items:center; justify-content:space-between;
+    gap:8px; padding:10px 0 8px;
+    background:transparent; border:0; cursor:pointer;
+    font-family:inherit; color:var(--muted);
+    font-size:10px; text-transform:uppercase; letter-spacing:.12em;
+    text-align:left;
+  }
+  .section-toggle:hover { color:var(--text); }
+  .section-toggle .chev {
+    font-size:9px; color:var(--muted);
+    transition:transform .18s ease;
+  }
+  .section.open .section-toggle .chev { transform:rotate(90deg); }
+  .section-body { display:none; padding-bottom:12px; }
+  .section.open .section-body { display:block; }
 
   .status {
     display: inline-flex; align-items: center; gap: 8px;
@@ -123,6 +157,8 @@
     cursor: pointer; transition: all .15s;
   }
   .btn-ghost:hover { border-color: var(--pistachio); color: var(--pistachio-dark); }
+  .btn-ghost.danger { color:#a04545; border-color:#f0dada; }
+  .btn-ghost.danger:hover { border-color:#e3b9b9; color:#8f2f2f; background:#fdf5f5; }
 
   .spacer { flex: 1; }
   .aside-foot { font-size: 10px; color: var(--muted); line-height: 1.5; }
@@ -154,21 +190,21 @@
     color: var(--pistachio-dark); cursor: pointer;
   }
 
-  .msg { max-width: 82%; padding: 13px 17px; border-radius: 16px; white-space: pre-wrap; word-wrap: break-word; font-size: 13px; }
+  .msg { max-width:82%; padding:13px 17px; border-radius:16px; white-space:pre-wrap; word-wrap:break-word; font-size:13px; }
   .msg.user {
-    align-self: flex-end; background: var(--pill); border: 1px solid var(--pill-border);
-    border-bottom-right-radius: 6px;
+    align-self:flex-end; background:#f1f3ee; border:1px solid #e4e8de;
+    border-bottom-right-radius:6px; color:var(--text);
   }
   .msg.model {
-    align-self: flex-start; background: var(--white); border: 1px solid var(--line);
-    border-left: 3px solid var(--pistachio); border-bottom-left-radius: 6px;
+    align-self:flex-start; background:#eaf5de; border:1px solid #dcebd0;
+    border-bottom-left-radius:6px; color:var(--text);
   }
   .msg.model .meta {
-    margin-top: 10px; font-size: 10px; color: var(--muted);
-    border-top: 1px solid var(--line); padding-top: 8px;
+    margin-top:10px; font-size:10px; color:#69855a;
+    border-top:1px solid #dcebd0; padding-top:8px;
   }
-  .msg.model .meta b { color: var(--pistachio-dark); font-weight: 600; }
-  .cursor::after { content: "▍"; color: var(--pistachio); animation: blink 1s steps(2) infinite; }
+  .msg.model .meta b { color:var(--pistachio-dark); font-weight:600; }
+  .cursor::after { content:"▍"; color:var(--pistachio-dark); animation:blink 1s steps(2) infinite; }
   @keyframes blink { 50% { opacity: 0; } }
 
   /* Compare */
@@ -310,8 +346,8 @@
   }
 
   @media (max-width: 380px) {
-    .brand h1 { font-size: 15px; }
     .aside-foot { display: none; }
+    .logo span { font-size: 18px; }
   }
 </style>
 </head>
@@ -321,69 +357,89 @@
 
 <aside id="sidebar">
   <div class="brand">
-    <h1>JEFF</h1>
-    <div class="sub">independent small language model</div>
+    <div class="logo"><span>jeff</span></div>
+    <div class="sub">Recursive Self Learning<br>Language Research Model</div>
   </div>
 
   <span class="status" id="status"><span class="dot"></span><span id="status-text">connecting…</span></span>
 
-  <div>
-    <div class="section-label">Model</div>
-    <div class="kv">
-      <div class="kv-row"><span>name</span><span id="m-name">—</span></div>
-      <div class="kv-row"><span>params</span><span id="m-params">—</span></div>
-      <div class="kv-row"><span>context</span><span id="m-context">—</span></div>
-      <div class="kv-row"><span>tokenizer</span><span id="m-tokenizer">—</span></div>
-    </div>
-  </div>
-
-  <div>
-    <div class="section-label">Session</div>
-    <div style="display:flex;flex-direction:column;gap:6px;">
-      <div class="stat-pill"><span>requests</span><b id="s-requests">0</b></div>
-      <div class="stat-pill"><span>tokens out</span><b id="s-tokens">0</b></div>
-      <div class="stat-pill"><span>last latency</span><b id="s-latency">—</b></div>
-    </div>
-  </div>
-
-  <div>
-    <div class="section-label">Training</div>
-    <div class="train-card" id="train-card">
-      <div class="train-head">
-        <span id="t-run">—</span>
-        <span class="train-status" id="t-status">idle</span>
-      </div>
-      <div class="progress"><div class="bar" id="t-bar"></div></div>
-      <div class="train-meta">
-        <span id="t-step">—</span>
-        <span id="t-pct">—</span>
-      </div>
-      <div class="train-meta">
-        <span id="t-tokens">—</span>
-        <span id="t-speed">—</span>
-      </div>
-      <div class="train-meta">
-        <span id="t-val">val bpb —</span>
-        <span id="t-eta">ETA —</span>
+  <div class="section open" data-section="model">
+    <button class="section-toggle" onclick="toggleSection(this)" aria-expanded="true">
+      <span>Model</span><span class="chev">▸</span>
+    </button>
+    <div class="section-body">
+      <div class="kv">
+        <div class="kv-row"><span>name</span><span id="m-name">—</span></div>
+        <div class="kv-row"><span>params</span><span id="m-params">—</span></div>
+        <div class="kv-row"><span>context</span><span id="m-context">—</span></div>
+        <div class="kv-row"><span>tokenizer</span><span id="m-tokenizer">—</span></div>
       </div>
     </div>
   </div>
 
-  <div>
-    <div class="section-label">View</div>
-    <div class="views">
-      <button class="view-btn active" id="view-chat" onclick="setView('chat')">Chat</button>
-      <button class="view-btn" id="view-compare" onclick="setView('compare')">Compare</button>
+  <div class="section open" data-section="session">
+    <button class="section-toggle" onclick="toggleSection(this)" aria-expanded="true">
+      <span>Session</span><span class="chev">▸</span>
+    </button>
+    <div class="section-body">
+      <div style="display:flex;flex-direction:column;gap:6px;">
+        <div class="stat-pill"><span>requests</span><b id="s-requests">0</b></div>
+        <div class="stat-pill"><span>tokens out</span><b id="s-tokens">0</b></div>
+        <div class="stat-pill"><span>last latency</span><b id="s-latency">—</b></div>
+      </div>
     </div>
   </div>
 
-  <div>
-    <div class="section-label">Registry · val bits/byte</div>
-    <div id="registry" style="display:flex;flex-direction:column;gap:6px;"></div>
+  <div class="section open" data-section="training">
+    <button class="section-toggle" onclick="toggleSection(this)" aria-expanded="true">
+      <span>Training</span><span class="chev">▸</span>
+    </button>
+    <div class="section-body">
+      <div class="train-card" id="train-card">
+        <div class="train-head">
+          <span id="t-run">—</span>
+          <span class="train-status" id="t-status">idle</span>
+        </div>
+        <div class="progress"><div class="bar" id="t-bar"></div></div>
+        <div class="train-meta">
+          <span id="t-step">—</span>
+          <span id="t-pct">—</span>
+        </div>
+        <div class="train-meta">
+          <span id="t-tokens">—</span>
+          <span id="t-speed">—</span>
+        </div>
+        <div class="train-meta">
+          <span id="t-val">val bpb —</span>
+          <span id="t-eta">ETA —</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="section open" data-section="view">
+    <button class="section-toggle" onclick="toggleSection(this)" aria-expanded="true">
+      <span>View</span><span class="chev">▸</span>
+    </button>
+    <div class="section-body">
+      <div class="views">
+        <button class="view-btn active" id="view-chat" onclick="setView('chat')">Chat</button>
+        <button class="view-btn" id="view-compare" onclick="setView('compare')">Compare</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="section" data-section="registry">
+    <button class="section-toggle" onclick="toggleSection(this)" aria-expanded="false">
+      <span>Registry · bits/byte</span><span class="chev">▸</span>
+    </button>
+    <div class="section-body">
+      <div id="registry" style="display:flex;flex-direction:column;gap:6px;"></div>
+    </div>
   </div>
 
   <button class="btn-ghost" onclick="clearChat()">Clear chat</button>
-  <button class="btn-ghost" onclick="logout()">Sign out</button>
+  <button class="btn-ghost danger" onclick="logout()">Log out</button>
 
   <div class="spacer"></div>
   <div class="aside-foot">
@@ -476,6 +532,12 @@ function openMenu() {
   $('scrim').classList.add('show');
   $('menu-btn').setAttribute('aria-expanded', 'true');
   document.body.style.overflow = 'hidden';
+}
+
+function toggleSection(btn) {
+  const section = btn.closest('.section');
+  const open = section.classList.toggle('open');
+  btn.setAttribute('aria-expanded', open ? 'true' : 'false');
 }
 
 function closeMenu() {
