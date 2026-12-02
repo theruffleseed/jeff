@@ -102,6 +102,25 @@ def build_status(run_dir: Path, max_steps: int, training: bool, tokens_per_step:
     }
 
 
+def publish(ssh_key: str, remote: str, remote_path: str, local: Path) -> bool:
+    """Upload with a hard timeout so a stalled SFTP session cannot block the loop."""
+    cmd = [
+        "scp", "-q",
+        "-i", ssh_key,
+        "-o", "BatchMode=yes",
+        "-o", "StrictHostKeyChecking=no",
+        "-o", "ConnectTimeout=5",
+        "-o", "ServerAliveInterval=5",
+        "-o", "ServerAliveCountMax=2",
+        str(local), f"{remote}:{remote_path}",
+    ]
+    try:
+        result = subprocess.run(cmd, capture_output=True, timeout=20)
+        return result.returncode == 0
+    except subprocess.TimeoutExpired:
+        return False
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--run-dir", default="runs/baseline_full")
@@ -119,6 +138,7 @@ def main():
     local_out = run_dir / "training_status.json"
     run_dir.mkdir(parents=True, exist_ok=True)
 
+    failures = 0
     while True:
         training = subprocess.run(
             ["pgrep", "-f", f"train_smoke.py.*{run_dir.name}"],
@@ -128,13 +148,12 @@ def main():
         status = build_status(run_dir, args.max_steps, training, args.tokens_per_step)
         local_out.write_text(json.dumps(status, indent=2))
 
-        subprocess.run(
-            ["scp", "-q", "-i", args.ssh_key,
-             "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no",
-             "-o", "ConnectTimeout=5",
-             str(local_out), f"{args.remote}:{args.remote_path}"],
-            capture_output=True,
-        )
+        ok = publish(args.ssh_key, args.remote, args.remote_path, local_out)
+        if ok:
+            failures = 0
+        else:
+            failures += 1
+            print(f"publish failed ({failures}); local status still current", flush=True)
 
         if args.once:
             print(json.dumps(status, indent=2))
