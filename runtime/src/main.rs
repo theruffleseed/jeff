@@ -1,5 +1,6 @@
 //! Jeff inference runtime — loads a trained checkpoint and generates text.
 
+mod auth;
 mod model;
 mod server;
 
@@ -48,6 +49,10 @@ struct Args {
     #[arg(long, default_value_t = 42)]
     seed: u64,
 
+    /// Path to credentials.json (required with --serve)
+    #[arg(long, default_value = "credentials.json")]
+    credentials: PathBuf,
+
     /// Start HTTP test server on this port (0 = disabled)
     #[arg(long, default_value_t = 0)]
     serve: u16,
@@ -94,13 +99,16 @@ fn main() -> Result<()> {
         let f = model.config.d_ff;
         let t = model.config.context_length;
         let param_count = v * d + t * d + l * (4 * d * d + 2 * d * f + 4 * d) + 2 * d;
-        let state = Arc::new(ServerState {
+        let credentials = auth::Credentials::load(&args.credentials)
+            .with_context(|| format!("loading credentials from {}", args.credentials.display()))?;
+        let state = Arc::new(ServerState::new(
             model,
             tokenizer,
-            model_name: "Jeff-LLM-001".into(),
-            parameter_count: param_count,
-            tokenizer_name: "bpe-4096".into(),
-        });
+            "Jeff-LLM-001".into(),
+            param_count,
+            "bpe-4096".into(),
+            credentials,
+        ));
         return server::run_server(state, args.serve);
     }
 

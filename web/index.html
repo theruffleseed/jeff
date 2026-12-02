@@ -292,6 +292,7 @@
   </div>
 
   <button class="btn-ghost" onclick="clearChat()">Clear chat</button>
+  <button class="btn-ghost" onclick="logout()">Sign out</button>
 
   <div class="spacer"></div>
   <div class="aside-foot">
@@ -442,6 +443,11 @@ function finishMsg(m, tokens, sec, model) {
 
 function clearChat() {
   $('chat').innerHTML = '<div class="empty" id="empty">Research baseline — expect repetitive, experimental text.<br><code onclick="quick(this)">Julia is a language that</code></div>';
+}
+
+async function logout() {
+  try { await fetch('api/logout', { method: 'POST' }); } catch (e) {}
+  window.location.href = '/login';
 }
 
 async function streamGen(payload, onDelta) {

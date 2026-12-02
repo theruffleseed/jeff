@@ -8,7 +8,14 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::Arc;
 use std::time::Instant;
 
+use crate::auth::{Credentials, Sessions};
 use crate::model::TinyTransformer;
+
+#[derive(Deserialize)]
+struct LoginRequest {
+    username: String,
+    password: String,
+}
 
 #[derive(Deserialize)]
 struct GenerateRequest {
@@ -42,6 +49,31 @@ pub struct ServerState {
     pub model_name: String,
     pub parameter_count: usize,
     pub tokenizer_name: String,
+    pub credentials: Credentials,
+    pub sessions: Sessions,
+}
+
+const SESSION_TTL_SECS: u64 = 60 * 60 * 12;
+
+impl ServerState {
+    pub fn new(
+        model: TinyTransformer,
+        tokenizer: tokenizers::Tokenizer,
+        model_name: String,
+        parameter_count: usize,
+        tokenizer_name: String,
+        credentials: Credentials,
+    ) -> Self {
+        Self {
+            model,
+            tokenizer,
+            model_name,
+            parameter_count,
+            tokenizer_name,
+            credentials,
+            sessions: Sessions::new(SESSION_TTL_SECS),
+        }
+    }
 }
 
 pub fn run_server(state: Arc<ServerState>, port: u16) -> Result<()> {
@@ -76,6 +108,49 @@ fn handle_connection(mut stream: TcpStream, state: &ServerState) -> Result<()> {
     }
     let method = if parts[0] == "HEAD" { "GET" } else { parts[0] };
     let path = parts[1];
+    let session = session_cookie(&request);
+    let authed = session.as_deref().map(|t| state.sessions.valid(t)).unwrap_or(false);
+
+    // Public routes: login page, login API, fonts.
+    match (method, path) {
+        ("GET", "/login") => {
+            return if authed {
+                write_all(&mut stream, &redirect("/"))
+            } else {
+                write_all(&mut stream, &serve_login())
+            }
+        }
+        ("POST", "/api/login") => {
+            let req: LoginRequest = match parse_body(&request) {
+                Ok(r) => r,
+                Err(e) => return write_all(&mut stream, &bad_request(&e.to_string())),
+            };
+            if state.credentials.verify(&req.username, &req.password) {
+                let token = state.sessions.create();
+                let cookie = format!(
+                    "jeff_session={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={SESSION_TTL_SECS}"
+                );
+                return write_all(&mut stream, &json_with_cookie("{\"ok\":true}", &cookie));
+            }
+            return write_all(&mut stream, &unauthorized_json("Invalid username or password"));
+        }
+        ("POST", "/api/logout") => {
+            if let Some(token) = session.as_deref() {
+                state.sessions.revoke(token);
+            }
+            return write_all(&mut stream, &clear_cookie_response());
+        }
+        ("GET", p) if p.starts_with("/fonts/") => {}
+        _ => {
+            if !authed {
+                // Browsers get the login page; API clients get 401.
+                if path.starts_with("/api/") {
+                    return write_all(&mut stream, &unauthorized_json("Authentication required"));
+                }
+                return write_all(&mut stream, &redirect("/login"));
+            }
+        }
+    }
 
     match (method, path) {
         ("GET", "/") => write_all(&mut stream, &serve_html()),
@@ -124,10 +199,77 @@ fn handle_connection(mut stream: TcpStream, state: &ServerState) -> Result<()> {
     }
 }
 
-fn parse_body(request: &str) -> Result<GenerateRequest> {
+fn parse_body<T: serde::de::DeserializeOwned>(request: &str) -> Result<T> {
     let body_start = request.find("\r\n\r\n").map(|i| i + 4).unwrap_or(0);
-    let body = &request[body_start..];
-    Ok(serde_json::from_str(body)?)
+    Ok(serde_json::from_str(&request[body_start..])?)
+}
+
+fn header_value<'a>(request: &'a str, name: &str) -> Option<&'a str> {
+    let needle = format!("{}:", name.to_ascii_lowercase());
+    for line in request.lines() {
+        let lower = line.to_ascii_lowercase();
+        if lower.starts_with(&needle) {
+            return Some(line[name.len() + 1..].trim());
+        }
+    }
+    None
+}
+
+fn session_cookie(request: &str) -> Option<String> {
+    let header = header_value(request, "Cookie")?;
+    for part in header.split(';') {
+        let part = part.trim();
+        if let Some(v) = part.strip_prefix("jeff_session=") {
+            return Some(v.to_string());
+        }
+    }
+    None
+}
+
+fn serve_login() -> Vec<u8> {
+    let html = include_str!("../../web/login.html");
+    format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        html.len(),
+        html
+    )
+    .into_bytes()
+}
+
+fn redirect(location: &str) -> Vec<u8> {
+    format!(
+        "HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+    )
+    .into_bytes()
+}
+
+fn json_with_cookie(body: &str, cookie: &str) -> Vec<u8> {
+    format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nSet-Cookie: {cookie}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        body.len(),
+        body
+    )
+    .into_bytes()
+}
+
+fn clear_cookie_response() -> Vec<u8> {
+    let body = "{\"ok\":true}";
+    format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nSet-Cookie: jeff_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        body.len(),
+        body
+    )
+    .into_bytes()
+}
+
+fn unauthorized_json(error: &str) -> Vec<u8> {
+    let body = serde_json::json!({ "error": error }).to_string();
+    format!(
+        "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        body.len(),
+        body
+    )
+    .into_bytes()
 }
 
 fn write_all(stream: &mut TcpStream, bytes: &[u8]) -> Result<()> {
