@@ -77,9 +77,23 @@ fn handle_connection(mut stream: TcpStream, state: &ServerState) -> Result<()> {
     }
     let method = parts[0];
     let path = parts[1];
+    // Treat HEAD as GET; browsers use GET for fonts and assets.
+    let method = if method == "HEAD" { "GET" } else { method };
 
     let response = match (method, path) {
         ("GET", "/") => serve_html(),
+        ("GET", "/fonts/OpenMono-Regular.woff2") => serve_font(
+            include_bytes!("../../web/fonts/OpenMono-Regular.woff2"),
+        ),
+        ("GET", "/fonts/OpenMono-Medium.woff2") => serve_font(
+            include_bytes!("../../web/fonts/OpenMono-Medium.woff2"),
+        ),
+        ("GET", "/fonts/OpenMono-SemiBold.woff2") => serve_font(
+            include_bytes!("../../web/fonts/OpenMono-SemiBold.woff2"),
+        ),
+        ("GET", "/fonts/OpenMono-Bold.woff2") => serve_font(
+            include_bytes!("../../web/fonts/OpenMono-Bold.woff2"),
+        ),
         ("GET", "/api/status") => {
             let status = StatusResponse {
                 model: state.model_name.clone(),
@@ -131,33 +145,46 @@ fn handle_connection(mut stream: TcpStream, state: &ServerState) -> Result<()> {
         _ => not_found(),
     };
 
-    stream.write_all(response.as_bytes())?;
+    stream.write_all(&response)?;
     stream.flush()?;
     Ok(())
 }
 
-fn serve_html() -> String {
+fn serve_html() -> Vec<u8> {
     let html = include_str!("../../web/index.html");
     format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
         html.len(),
         html
     )
+    .into_bytes()
 }
 
-fn json_response(body: &str) -> String {
+fn serve_font(bytes: &[u8]) -> Vec<u8> {
+    let mut response = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: font/woff2\r\nCache-Control: public, max-age=31536000, immutable\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        bytes.len()
+    )
+    .into_bytes();
+    response.extend_from_slice(bytes);
+    response
+}
+
+fn json_response(body: &str) -> Vec<u8> {
     format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
         body.len(),
         body
     )
+    .into_bytes()
 }
 
-fn not_found() -> String {
+fn not_found() -> Vec<u8> {
     let body = "Not found";
     format!(
         "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
         body.len(),
         body
     )
+    .into_bytes()
 }
