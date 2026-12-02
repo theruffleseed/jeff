@@ -25,21 +25,55 @@ Phase 0 research complete. Initial implementation in progress.
 
 ## Quick start
 
-```bash
-# Install dependencies
-pip install -e ".[dev]"
+### Environment setup (WSL2 Ubuntu)
 
+```bash
+# Install uv (if not present)
+curl -LsSf https://astral.sh/uv/install.sh | sh
+
+# Install Python 3.12 and create venv on Linux filesystem
+uv python install 3.12
+uv venv --python 3.12 ~/jeff-venv
+ln -sf ~/jeff-venv .venv
+
+# Install dependencies
+. .venv/bin/activate
+uv pip install torch --index-url https://download.pytorch.org/whl/cpu
+uv pip install numpy tokenizers safetensors datasets huggingface-hub pytest pytest-cov
+```
+
+### Run
+
+```bash
 # Run tests
-pytest
+PYTHONPATH=src .venv/bin/python -m pytest tests/ -v
 
 # Prepare data (requires approval)
-python scripts/prepare_data.py
+PYTHONPATH=src .venv/bin/python scripts/prepare_data.py --max-train-texts 5000
 
 # Run smoke test (requires approval)
-python scripts/train_smoke.py --model control --max-steps 100
+PYTHONPATH=src .venv/bin/python scripts/train_smoke.py --model control --max-steps 100
 
 # Generate text
-python scripts/generate.py --checkpoint runs/smoke/final_checkpoint.pt --tokenizer artifacts/tokenizer/tokenizer.json
+PYTHONPATH=src .venv/bin/python scripts/generate.py \
+  --checkpoint runs/smoke/final_checkpoint.pt \
+  --tokenizer artifacts/tokenizer/tokenizer.json
+
+# Export to safetensors for Rust runtime
+PYTHONPATH=src .venv/bin/python scripts/export_safetensors.py \
+  --checkpoint runs/smoke/final_checkpoint.pt \
+  --tokenizer artifacts/tokenizer/tokenizer.json
+```
+
+### WSL memory configuration
+
+The project uses `~/.wslconfig` to allocate 6GB RAM and 4GB swap to WSL2:
+
+```ini
+[wsl2]
+memory=6GB
+processors=8
+swap=4GB
 ```
 
 ## Model configurations
