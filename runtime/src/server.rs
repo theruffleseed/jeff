@@ -102,6 +102,7 @@ fn handle_connection(mut stream: TcpStream, state: &ServerState) -> Result<()> {
             write_all(&mut stream, &json_response(&serde_json::to_string(&status)?))
         }
         ("GET", "/api/models") => write_all(&mut stream, &json_response(&models_json(state))),
+        ("GET", "/api/training") => write_all(&mut stream, &json_response(&training_json())),
         ("POST", "/api/generate") => {
             let req: GenerateRequest = match parse_body(&request) {
                 Ok(r) => r,
@@ -356,6 +357,19 @@ fn models_json(state: &ServerState) -> String {
         }]
     })
     .to_string()
+}
+
+fn training_json() -> String {
+    let path = std::path::Path::new("training_status.json");
+    match std::fs::read_to_string(path) {
+        Ok(text) if serde_json::from_str::<serde_json::Value>(&text).is_ok() => text,
+        _ => serde_json::json!({
+            "run": null,
+            "status": "idle",
+            "updated_at": null,
+        })
+        .to_string(),
+    }
 }
 
 fn serve_html() -> Vec<u8> {

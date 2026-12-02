@@ -76,6 +76,33 @@
   }
   .stat-pill b { color: var(--pistachio-dark); font-weight: 600; }
 
+  .train-card {
+    display: flex; flex-direction: column; gap: 7px;
+    padding: 12px; border-radius: 14px;
+    background: var(--pill); border: 1px solid var(--pill-border);
+    font-size: 11px; color: var(--muted);
+  }
+  .train-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .train-head > span:first-child { color: var(--text); font-weight: 600; }
+  .train-status {
+    padding: 2px 9px; border-radius: 999px;
+    background: var(--white); border: 1px solid var(--pill-border);
+    font-size: 10px; color: var(--muted);
+  }
+  .train-status.training { color: var(--pistachio-dark); border-color: #dcebd0; background: var(--pistachio-soft); }
+  .train-status.complete { color: var(--pistachio-dark); border-color: #dcebd0; background: var(--pistachio-soft); }
+  .progress {
+    height: 6px; border-radius: 999px; background: var(--white);
+    border: 1px solid var(--pill-border); overflow: hidden;
+  }
+  .progress .bar {
+    height: 100%; width: 0%; border-radius: 999px;
+    background: var(--pistachio); transition: width .6s ease;
+  }
+  .train-meta { display: flex; justify-content: space-between; gap: 8px; }
+  .train-meta span:last-child { color: var(--text); text-align: right; }
+  .train-meta b { color: var(--pistachio-dark); font-weight: 600; }
+
   .views { display: flex; flex-direction: column; gap: 6px; }
   .view-btn {
     text-align: left; padding: 9px 12px; border-radius: 10px;
@@ -225,6 +252,29 @@
       <div class="stat-pill"><span>requests</span><b id="s-requests">0</b></div>
       <div class="stat-pill"><span>tokens out</span><b id="s-tokens">0</b></div>
       <div class="stat-pill"><span>last latency</span><b id="s-latency">—</b></div>
+    </div>
+  </div>
+
+  <div>
+    <div class="section-label">Training</div>
+    <div class="train-card" id="train-card">
+      <div class="train-head">
+        <span id="t-run">—</span>
+        <span class="train-status" id="t-status">idle</span>
+      </div>
+      <div class="progress"><div class="bar" id="t-bar"></div></div>
+      <div class="train-meta">
+        <span id="t-step">—</span>
+        <span id="t-pct">—</span>
+      </div>
+      <div class="train-meta">
+        <span id="t-tokens">—</span>
+        <span id="t-speed">—</span>
+      </div>
+      <div class="train-meta">
+        <span id="t-val">val bpb —</span>
+        <span id="t-eta">ETA —</span>
+      </div>
     </div>
   </div>
 
@@ -505,8 +555,44 @@ async function runCompare() {
 $('prompt').addEventListener('keydown', e => { if (e.key === 'Enter') sendChat(); });
 $('compare-prompt').addEventListener('keydown', e => { if (e.key === 'Enter') runCompare(); });
 
+function fmt(n) { return n == null ? '—' : Number(n).toLocaleString(); }
+
+function fmtEta(sec) {
+  if (sec == null) return '—';
+  if (sec < 60) return sec + 's';
+  const m = Math.round(sec / 60);
+  if (m < 60) return m + 'm';
+  return Math.floor(m / 60) + 'h ' + (m % 60) + 'm';
+}
+
+async function pollTraining() {
+  try {
+    const r = await fetch('api/training', { cache: 'no-store' });
+    const d = await r.json();
+    if (!d || !d.run) {
+      $('t-run').textContent = 'no active run';
+      $('t-status').textContent = 'idle';
+      $('t-status').className = 'train-status';
+      return;
+    }
+    $('t-run').textContent = d.run;
+    $('t-status').textContent = d.status;
+    $('t-status').className = 'train-status ' + (d.status || '');
+    const pct = d.progress != null ? Math.round(d.progress * 100) : 0;
+    $('t-bar').style.width = pct + '%';
+    $('t-step').textContent = 'step ' + fmt(d.step) + ' / ' + fmt(d.max_steps);
+    $('t-pct').textContent = pct + '%';
+    $('t-tokens').textContent = fmt(d.tokens_processed) + ' tok';
+    $('t-speed').textContent = d.tokens_per_sec ? fmt(d.tokens_per_sec) + ' tok/s' : '—';
+    $('t-val').textContent = 'val bpb ' + (d.val_bpb != null ? Number(d.val_bpb).toFixed(4) : '—');
+    $('t-eta').textContent = 'ETA ' + fmtEta(d.eta_sec);
+  } catch (e) { /* next poll will retry */ }
+}
+
 checkStatus();
 loadRegistry();
+pollTraining();
+setInterval(pollTraining, 5000);
 </script>
 </body>
 </html>

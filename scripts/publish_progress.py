@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+"""Publish training progress to the dashboard.
+
+Reads a run's JSONL log and optional summary.json, computes progress,
+writes a small JSON file, and copies it to the dashboard host so the
+UI can display live training status.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+
+def last_jsonl(path: Path) -> dict | None:
+    if not path.exists():
+        return None
+    last = None
+    with open(path, "rb") as f:
+        f.seek(0, 2)
+        size = f.tell()
+        f.seek(max(0, size - 262144))
+        chunk = f.read().decode("utf-8", errors="replace")
+    for line in chunk.splitlines():
+        line = line.strip()
+        if line.startswith("{"):
+            try:
+                last = json.loads(line)
+            except json.JSONDecodeError:
+                pass
+    return last
+
+
+def last_with(path: Path, key: str) -> dict | None:
+    """Return the most recent JSONL entry containing a non-null key."""
+    if not path.exists():
+        return None
+    found = None
+    with open(path, "rb") as f:
+        f.seek(0, 2)
+        size = f.tell()
+        f.seek(max(0, size - 524288))
+        chunk = f.read().decode("utf-8", errors="replace")
+    for line in chunk.splitlines():
+        line = line.strip()
+        if line.startswith("{"):
+            try:
+                obj = json.loads(line)
+                if obj.get(key) is not None:
+                    found = obj
+            except json.JSONDecodeError:
+                pass
+    return found
+
+
+def build_status(run_dir: Path, max_steps: int, training: bool) -> dict:
+    log = last_jsonl(run_dir / "train_log.jsonl") or {}
+    summary_path = run_dir / "summary.json"
+    summary = None
+    if summary_path.exists():
+        try:
+            summary = json.loads(summary_path.read_text())
+        except Exception:
+            summary = None
+
+    last_val = last_with(run_dir / "train_log.jsonl", "val_bpb") or last_with(
+        run_dir / "train_log.jsonl", "val_loss"
+    ) or {}
+
+    step = int(log.get("step") or 0)
+    elapsed = float(log.get("elapsed_sec") or 0)
+    tps = float(log.get("tokens_per_sec") or 0)
+    tokens = int(log.get("tokens_processed") or 0)
+    done = summary is not None
+
+    eta = None
+    if not done and step > 0 and elapsed > 0:
+        steps_per_sec = (step + 1) / elapsed
+        eta = max(0, int((max_steps - step) / steps_per_sec))
+
+    return {
+        "run": run_dir.name,
+        "status": "complete" if done else ("training" if training else "idle"),
+        "step": step,
+        "max_steps": max_steps,
+        "progress": round(min(1.0, step / max_steps), 4) if max_steps else None,
+        "tokens_processed": tokens,
+        "target_tokens": int(max_steps * 8192),
+        "tokens_per_sec": round(tps, 1),
+        "elapsed_sec": round(elapsed, 1),
+        "eta_sec": eta,
+        "train_loss": log.get("train_loss"),
+        "val_loss": last_val.get("val_loss"),
+        "val_bpb": last_val.get("val_bpb"),
+        "best_val_bpb": (summary or {}).get("best_val_bpb") if summary else None,
+        "final_val_loss": (summary or {}).get("best_val_loss") if summary else None,
+        "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--run-dir", default="runs/baseline_full")
+    ap.add_argument("--max-steps", type=int, default=1500)
+    ap.add_argument("--remote", default="root@77.216.174.221")
+    ap.add_argument("--ssh-key", default="/home/ruffl/.ssh/jeff_vps")
+    ap.add_argument("--remote-path", default="/home/jeff/app/training_status.json")
+    ap.add_argument("--interval", type=int, default=10)
+    ap.add_argument("--once", action="store_true")
+    args = ap.parse_args()
+
+    run_dir = Path(args.run_dir)
+    local_out = run_dir / "training_status.json"
+    run_dir.mkdir(parents=True, exist_ok=True)
+
+    while True:
+        training = subprocess.run(
+            ["pgrep", "-f", f"train_smoke.py.*{run_dir.name}"],
+            capture_output=True,
+        ).returncode == 0
+
+        status = build_status(run_dir, args.max_steps, training)
+        local_out.write_text(json.dumps(status, indent=2))
+
+        subprocess.run(
+            ["scp", "-q", "-i", args.ssh_key,
+             "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no",
+             "-o", "ConnectTimeout=5",
+             str(local_out), f"{args.remote}:{args.remote_path}"],
+            capture_output=True,
+        )
+
+        if args.once:
+            print(json.dumps(status, indent=2))
+            return
+        if not training and status["status"] == "complete":
+            print("training complete; final status published")
+            return
+        time.sleep(args.interval)
+
+
+if __name__ == "__main__":
+    main()
