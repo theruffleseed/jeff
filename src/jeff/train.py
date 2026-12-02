@@ -1,0 +1,242 @@
+"""Training loop with AdamW, cosine schedule, gradient clipping, and checkpointing."""
+
+from __future__ import annotations
+
+import json
+import math
+import time
+from dataclasses import dataclass, asdict
+from pathlib import Path
+
+import numpy as np
+import torch
+
+from jeff.model import TinyTransformer, ModelConfig
+
+
+@dataclass
+class TrainConfig:
+    model: ModelConfig
+    learning_rate: float = 6e-4
+    min_lr: float = 6e-5
+    warmup_steps: int = 200
+    max_steps: int = 1000
+    weight_decay: float = 0.1
+    beta1: float = 0.9
+    beta2: float = 0.95
+    eps: float = 1e-8
+    grad_clip: float = 1.0
+    micro_batch_size: int = 4
+    grad_accum_steps: int = 16
+    eval_interval: int = 250
+    eval_steps: int = 20
+    checkpoint_interval: int = 250
+    seed: int = 20261202
+    output_dir: str = "runs/baseline"
+    device: str = "cpu"
+
+
+def get_lr(step: int, config: TrainConfig) -> float:
+    if step < config.warmup_steps:
+        return config.learning_rate * (step + 1) / config.warmup_steps
+    if step >= config.max_steps:
+        return config.min_lr
+    decay_ratio = (step - config.warmup_steps) / (config.max_steps - config.warmup_steps)
+    coeff = 0.5 * (1.0 + math.cos(math.pi * decay_ratio))
+    return config.min_lr + coeff * (config.learning_rate - config.min_lr)
+
+
+def configure_optimizer(model: TinyTransformer, config: TrainConfig) -> torch.optim.AdamW:
+    decay_params = []
+    no_decay_params = []
+
+    for name, param in model.named_parameters():
+        if not param.requires_grad:
+            continue
+        if param.ndim < 2:
+            no_decay_params.append(param)
+        else:
+            decay_params.append(param)
+
+    groups = [
+        {"params": decay_params, "weight_decay": config.weight_decay},
+        {"params": no_decay_params, "weight_decay": 0.0},
+    ]
+    return torch.optim.AdamW(
+        groups,
+        lr=config.learning_rate,
+        betas=(config.beta1, config.beta2),
+        eps=config.eps,
+    )
+
+
+@torch.no_grad()
+def estimate_loss(
+    model: TinyTransformer,
+    dataset,
+    config: TrainConfig,
+) -> dict[str, float]:
+    model.eval()
+    losses = []
+
+    for i in range(config.eval_steps):
+        idx = np.random.randint(0, len(dataset))
+        x, y = dataset[idx]
+        x = torch.from_numpy(x).unsqueeze(0).to(config.device)
+        y = torch.from_numpy(y).unsqueeze(0).to(config.device)
+        _, loss = model(x, y)
+        losses.append(loss.item())
+
+    model.train()
+    return {"val_loss": float(np.mean(losses))}
+
+
+def save_checkpoint(
+    model: TinyTransformer,
+    optimizer: torch.optim.Optimizer,
+    step: int,
+    config: TrainConfig,
+    path: str | Path,
+    extra: dict | None = None,
+) -> None:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    checkpoint = {
+        "model_state": model.state_dict(),
+        "optimizer_state": optimizer.state_dict(),
+        "step": step,
+        "model_config": asdict(config.model),
+        "train_config": asdict(config),
+        "rng_state": torch.random.get_rng_state(),
+        "numpy_rng_state": np.random.get_state(),
+    }
+    if extra:
+        checkpoint.update(extra)
+
+    torch.save(checkpoint, path)
+
+
+def load_checkpoint(
+    path: str | Path,
+    model: TinyTransformer,
+    optimizer: torch.optim.Optimizer | None = None,
+) -> dict:
+    checkpoint = torch.load(path, map_location="cpu", weights_only=False)
+    model.load_state_dict(checkpoint["model_state"])
+    if optimizer is not None and "optimizer_state" in checkpoint:
+        optimizer.load_state_dict(checkpoint["optimizer_state"])
+    torch.random.set_rng_state(checkpoint["rng_state"])
+    np.random.set_state(checkpoint["numpy_rng_state"])
+    return checkpoint
+
+
+def train(config: TrainConfig, dataset, val_dataset=None) -> dict:
+    torch.manual_seed(config.seed)
+    np.random.seed(config.seed)
+
+    output_dir = Path(config.output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    model = TinyTransformer(config.model).to(config.device)
+    optimizer = configure_optimizer(model, config)
+
+    param_count = model.count_parameters()
+    print(f"Model parameters: {param_count:,}")
+
+    log_path = output_dir / "train_log.jsonl"
+    log_file = open(log_path, "a")
+
+    model.train()
+    step = 0
+    tokens_processed = 0
+    start_time = time.time()
+    best_val_loss = float("inf")
+
+    while step < config.max_steps:
+        lr = get_lr(step, config)
+        for param_group in optimizer.param_groups:
+            param_group["lr"] = lr
+
+        optimizer.zero_grad(set_to_none=True)
+        accum_loss = 0.0
+
+        for micro_step in range(config.grad_accum_steps):
+            idx = np.random.randint(0, len(dataset))
+            x, y = dataset[idx]
+            x = torch.from_numpy(x).unsqueeze(0).to(config.device)
+            y = torch.from_numpy(y).unsqueeze(0).to(config.device)
+
+            _, loss = model(x, y)
+            loss = loss / config.grad_accum_steps
+            loss.backward()
+            accum_loss += loss.item()
+
+            tokens_processed += x.numel()
+
+        grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), config.grad_clip)
+        optimizer.step()
+
+        elapsed = time.time() - start_time
+        tokens_per_sec = tokens_processed / elapsed if elapsed > 0 else 0
+
+        log_entry = {
+            "step": step,
+            "train_loss": accum_loss,
+            "lr": lr,
+            "grad_norm": float(grad_norm),
+            "tokens_processed": tokens_processed,
+            "tokens_per_sec": round(tokens_per_sec, 1),
+            "elapsed_sec": round(elapsed, 1),
+        }
+
+        if step % 10 == 0:
+            print(
+                f"step {step:5d} | loss {accum_loss:.4f} | lr {lr:.2e} | "
+                f"grad_norm {grad_norm:.3f} | tok/s {tokens_per_sec:.0f}"
+            )
+
+        if val_dataset is not None and step > 0 and step % config.eval_interval == 0:
+            val_metrics = estimate_loss(model, val_dataset, config)
+            log_entry.update(val_metrics)
+            print(f"  val_loss: {val_metrics['val_loss']:.4f}")
+
+            if val_metrics["val_loss"] < best_val_loss:
+                best_val_loss = val_metrics["val_loss"]
+                save_checkpoint(
+                    model, optimizer, step, config,
+                    output_dir / "best_checkpoint.pt",
+                    extra={"val_loss": best_val_loss},
+                )
+
+        if step > 0 and step % config.checkpoint_interval == 0:
+            save_checkpoint(
+                model, optimizer, step, config,
+                output_dir / f"checkpoint_{step:06d}.pt",
+            )
+
+        log_file.write(json.dumps(log_entry) + "\n")
+        log_file.flush()
+        step += 1
+
+    save_checkpoint(
+        model, optimizer, step, config,
+        output_dir / "final_checkpoint.pt",
+    )
+    log_file.close()
+
+    total_time = time.time() - start_time
+    summary = {
+        "model_params": param_count,
+        "total_steps": step,
+        "tokens_processed": tokens_processed,
+        "total_time_sec": round(total_time, 1),
+        "tokens_per_sec": round(tokens_processed / total_time, 1),
+        "final_train_loss": accum_loss,
+        "best_val_loss": best_val_loss,
+    }
+
+    (output_dir / "summary.json").write_text(json.dumps(summary, indent=2))
+    print(f"\nTraining complete: {json.dumps(summary, indent=2)}")
+
+    return summary

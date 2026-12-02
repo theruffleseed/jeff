@@ -1,0 +1,30 @@
+[project]
+name = "jeff"
+version = "0.1.0"
+description = "Independent small language model research platform"
+requires-python = ">=3.11"
+dependencies = [
+    "torch>=2.5",
+    "numpy>=1.26",
+    "tokenizers>=0.20",
+    "safetensors>=0.4",
+    "datasets>=3.0",
+    "huggingface-hub>=0.25",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-cov>=5.0",
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.backends._legacy:_Backend"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
