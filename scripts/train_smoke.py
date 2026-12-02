@@ -14,7 +14,7 @@ from jeff.train import TrainConfig, train
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--data-dir", default="data/wikitext103")
+    parser.add_argument("--data-dir", default="data/wikitext103/bpe")
     parser.add_argument("--output-dir", default="runs/smoke")
     parser.add_argument("--model", choices=["control", "baseline"], default="control")
     parser.add_argument("--max-steps", type=int, default=100)

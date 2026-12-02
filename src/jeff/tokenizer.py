@@ -56,6 +56,7 @@ def train_bpe_tokenizer(
 
     tokenizer = Tokenizer(models.BPE())
     tokenizer.pre_tokenizer = pre_tokenizers.ByteLevel(add_prefix_space=False)
+    tokenizer.decoder = __import__("tokenizers").decoders.ByteLevel()
 
     trainer = trainers.BpeTrainer(
         vocab_size=config.vocab_size,
@@ -76,6 +77,11 @@ def train_bpe_tokenizer(
 
 def load_tokenizer(path: str | Path):
     """Load a tokenizer from a JSON file."""
+    path = Path(path)
+    content = path.read_text()
+    meta = json.loads(content)
+    if meta.get("type") == "byte":
+        return ByteTokenizer()
     from tokenizers import Tokenizer
 
     return Tokenizer.from_file(str(path))

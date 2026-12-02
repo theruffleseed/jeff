@@ -47,9 +47,10 @@ def prepare_token_shards(
     for start in range(0, total_tokens, shard_size):
         chunk = all_ids[start : start + shard_size]
         arr = np.array(chunk, dtype=np.uint16)
-        shard_path = output_dir / f"shard_{shard_idx:04d}.bin"
+        shard_name = f"shard_{shard_idx:04d}.bin"
+        shard_path = output_dir / shard_name
         arr.tofile(shard_path)
-        shard_paths.append(str(shard_path))
+        shard_paths.append(shard_name)
         shard_idx += 1
 
     manifest = {
@@ -76,7 +77,8 @@ class ShardDataset:
         manifest = json.loads(manifest_path.read_text())
 
         self.shards = []
-        for shard_path in manifest["shards"]:
+        for shard_name in manifest["shards"]:
+            shard_path = shard_dir / shard_name
             arr = np.memmap(shard_path, dtype=np.uint16, mode="r")
             self.shards.append(arr)
 

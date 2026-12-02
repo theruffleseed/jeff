@@ -19,10 +19,11 @@ def main():
     parser.add_argument("--vocab-size", type=int, default=4096)
     parser.add_argument("--max-train-texts", type=int, default=None)
     parser.add_argument("--shard-size", type=int, default=1_000_000)
+    parser.add_argument("--tokenizer-type", choices=["bpe", "byte"], default="bpe")
     args = parser.parse_args()
 
-    output_dir = Path(args.output_dir)
-    tokenizer_dir = Path(args.tokenizer_dir)
+    output_dir = Path(args.output_dir) / args.tokenizer_type
+    tokenizer_dir = Path(args.tokenizer_dir) / args.tokenizer_type
     output_dir.mkdir(parents=True, exist_ok=True)
     tokenizer_dir.mkdir(parents=True, exist_ok=True)
 
@@ -38,15 +39,21 @@ def main():
     print(f"Validation: {len(val_texts)} documents")
     print(f"Test: {len(test_texts)} documents")
 
-    # Train tokenizer on training split only
-    print("Training BPE tokenizer on training split only...")
-    config = TokenizerConfig(vocab_size=args.vocab_size)
-    tokenizer = train_bpe_tokenizer(
-        train_texts,
-        config=config,
-        save_path=tokenizer_dir / "tokenizer.json",
-    )
-    print(f"Tokenizer vocab size: {tokenizer.get_vocab_size()}")
+    # Train/load tokenizer
+    if args.tokenizer_type == "byte":
+        from jeff.tokenizer import ByteTokenizer
+        tokenizer = ByteTokenizer()
+        tokenizer.save(tokenizer_dir / "tokenizer.json")
+        print(f"Byte tokenizer vocab size: {tokenizer.vocab_size}")
+    else:
+        print("Training BPE tokenizer on training split only...")
+        config = TokenizerConfig(vocab_size=args.vocab_size)
+        tokenizer = train_bpe_tokenizer(
+            train_texts,
+            config=config,
+            save_path=tokenizer_dir / "tokenizer.json",
+        )
+        print(f"Tokenizer vocab size: {tokenizer.get_vocab_size()}")
 
     # Prepare shards
     print("Preparing training shards...")
@@ -74,6 +81,7 @@ def main():
         "train_documents": len(train_texts),
         "validation_documents": len(val_texts),
         "test_documents": len(test_texts),
+        "tokenizer_type": args.tokenizer_type,
         "tokenizer": str(tokenizer_dir / "tokenizer.json"),
         "tokenizer_sha256": compute_file_hash(tokenizer_dir / "tokenizer.json"),
         "train_tokens": train_manifest["total_tokens"],

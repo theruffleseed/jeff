@@ -18,6 +18,9 @@ def test_prepare_token_shards(tmp_path):
     assert manifest["total_tokens"] > 0
     assert manifest["num_shards"] >= 1
     assert (tmp_path / "manifest.json").exists()
+    # Shards stored with relative names
+    for shard_name in manifest["shards"]:
+        assert (tmp_path / shard_name).exists()
 
 
 def test_shard_dataset(tmp_path):
