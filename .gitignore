@@ -53,3 +53,6 @@ Thumbs.db
 
 # Secrets
 deploy/credentials.json
+
+# venv symlink (created on Linux filesystem)
+.venv
