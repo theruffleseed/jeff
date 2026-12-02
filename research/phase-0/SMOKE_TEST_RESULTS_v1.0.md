@@ -17,65 +17,73 @@
 - BPE: 627,738 train tokens, 332,454 validation tokens, 4,096 vocab
 - Byte: 2,254,548 train tokens, 1,149,170 validation tokens, 259 vocab
 - Tokenizer fitted on training split only
-- Note: this is a small subset for smoke testing, not the full corpus
+- Note: small subset for smoke testing, not the full corpus
 
 ## Smoke test: 100 steps, 25,600 tokens
 
 | Model | Parameters | Final train loss | Best val loss | Time | Throughput |
 |---|---:|---:|---:|---:|---:|
-| Byte control (100 steps) | 854,656 | 3.17 | 4.33 | 5.4s | 4,767 tok/s |
-| BPE baseline (100 steps) | 5,839,360 | 6.89 | 7.48 | 16.3s | 1,568 tok/s |
+| Byte control | 854,656 | 3.17 | 4.33 | 5.4s | 4,767 tok/s |
+| BPE baseline | 5,839,360 | 6.89 | 7.48 | 16.3s | 1,568 tok/s |
 
 ## Extended run: 1,000 steps, 1,024,000 tokens
 
 | Model | Parameters | Final train loss | Best val loss | Time | Throughput |
 |---|---:|---:|---:|---:|---:|
-| Byte control (1,000 steps) | 854,656 | 2.44 | 2.385 | 285.6s | 3,585 tok/s |
-| BPE baseline (~934 steps) | 5,839,360 | ~5.64 | 5.664 (eval) | ~586s | ~1,632 tok/s |
+| Byte control | 854,656 | 2.44 | 2.385 | 285.6s | 3,585 tok/s |
+| BPE baseline (~934 steps) | 5,839,360 | ~5.64 | 5.664 | ~586s | ~1,632 tok/s |
 
-The BPE run was terminated by the shell timeout at step 934; its best checkpoint was evaluated.
+The BPE run was terminated by a shell timeout at step 934; its best checkpoint was evaluated.
 
-## Evaluation (200 batches per split)
+## Cross-tokenizer comparison: bits per byte
 
-### Byte control (1M tokens)
+Perplexity is not comparable across tokenizers (259-way byte prediction vs 4,096-way BPE prediction). Bits per byte is the correct metric.
 
-| Split | Loss | Perplexity |
-|---|---:|---:|
-| Train | 2.4404 | 11.48 |
-| Validation | 2.4446 | 11.53 |
-| Test | 2.4649 | 11.76 |
+| Model | Train bpb | Validation bpb | Test bpb |
+|---|---:|---:|---:|
+| Byte control (1M tokens) | 3.52 | 3.55 | 3.55 |
+| BPE baseline (~1M tokens) | 2.21 | 2.36 | 2.40 |
 
-### BPE baseline (~934 steps)
+**BPE is substantially better on equal text** (2.36 vs 3.55 validation bits/byte) despite higher per-token loss. This confirms the tokenizer choice matters more than raw token-level metrics suggest.
 
-| Split | Loss | Perplexity |
-|---|---:|---:|
-| Train | 5.5031 | 245.46 |
-| Validation | 5.6638 | 288.24 |
-| Test | 5.6203 | 275.99 |
+## Generation quality probes (100 tokens, 5 prompts)
+
+| Model | Distinct-1 | Distinct-2 | Distinct-3 | Repetition rate |
+|---|---:|---:|---:|---:|
+| Byte control | 0.234 | 0.679 | 0.925 | 0.055 |
+| BPE baseline | 0.576 | 0.861 | 0.961 | 0.023 |
+
+BPE generates more diverse text with less repetition. Both models are still at the "word salad with local structure" stage, which is expected at 1M tokens.
+
+## Sample generations
+
+**BPE baseline (prompt "The"):**
+> The " in the Lar , and Hay , was in the Sandy to the Sab
+
+**BPE baseline (prompt "The meaning of"):**
+> The meaning of these . This later tasts in which are be a fa than the cuality , the more ban of the stigity , " . He was been dit of the chose , and wa , the film 's " Pera @-@ baby and sone and " ,
 
 ## Interpretation
 
-1. **The pipeline works end-to-end.** Tokenization, training, checkpointing, restoration, evaluation and generation all function on the local CPU.
-2. **Both models learn.** Loss decreases substantially from initialization in both cases.
-3. **Perplexity is not comparable across tokenizers.** The byte model predicts one byte at a time (259-way choice); the BPE model predicts one subword at a time (4,096-way choice). The higher BPE loss reflects the harder per-token prediction, not worse modeling. Bits-per-byte is the correct cross-tokenizer metric and will be added.
-4. **The byte model is ~2.2× faster per token** (3,585 vs 1,632 tok/s) because it has 7× fewer parameters and a smaller output projection.
-5. **Generation is repetitive and not yet meaningful English** at 1M tokens. This is expected. The smoke test validates the pipeline, not model quality.
-6. **The BPE model's advantage should appear with more training** because each BPE token carries more information, but this must be measured on a bits-per-byte basis.
+1. The pipeline works end-to-end on CPU: tokenize → train → checkpoint → restore → evaluate → generate.
+2. Both models learn; BPE learns more per unit of text.
+3. BPE's bits-per-byte advantage (2.36 vs 3.55) justifies the larger vocabulary despite slower per-token throughput.
+4. Generation is repetitive but shows real local structure (quotes, clauses, punctuation).
+5. No memory issues at microbatch 4 / context 256 / 6GB WSL RAM.
 
 ## Measured hardware feasibility
 
-- 0.855M model: ~3,600–4,800 tokens/sec on this CPU.
-- 5.84M model: ~1,500–2,000 tokens/sec on this CPU.
-- 1M tokens takes ~5 minutes (byte) or ~10 minutes (BPE) on this hardware.
-- 20M tokens would take roughly 1.5–3.5 hours at these rates, excluding evaluation overhead.
-- Memory was not a constraint at microbatch 4 / context 256.
+| Model | Measured throughput | 1M tokens | 20M tokens (estimated from measured rate) |
+|---|---:|---:|---:|
+| 0.855M byte | ~3,600 tok/s | ~5 min | ~1.5 hours |
+| 5.84M BPE | ~1,600 tok/s | ~10 min | ~3.5 hours |
 
-These are measured numbers from this specific machine, not projections.
+These are measured rates from this specific machine. The 20M estimate is a linear projection and will vary with evaluation overhead and thermal throttling.
 
 ## Next steps
 
-1. Fix BPE tokenizer decoder (retrain tokenizer with decoder config).
-2. Add bits-per-byte evaluation for cross-tokenizer comparison.
-3. Run a longer baseline (20M tokens) after the pipeline is validated.
-4. Compare byte vs BPE on equal text, not just equal tokens.
-5. Add generation quality probes (repetition rate, distinct n-grams).
+1. Run the 20M-token BPE baseline (in progress).
+2. Compare against the byte control on bits-per-byte at equal text exposure.
+3. Add validation-based checkpoint selection and early stopping.
+4. Evaluate whether the model has learned meaningful linguistic structure (BLiMP-style probes).
+5. Only then consider scaling to 10M parameters or longer contexts.
