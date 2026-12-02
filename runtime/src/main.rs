@@ -53,6 +53,10 @@ struct Args {
     #[arg(long, default_value = "credentials.json")]
     credentials: PathBuf,
 
+    /// Name shown by the API/UI (defaults to the running model id)
+    #[arg(long, default_value = "Jeff-LLM-002")]
+    model_name: String,
+
     /// Start HTTP test server on this port (0 = disabled)
     #[arg(long, default_value_t = 0)]
     serve: u16,
@@ -104,7 +108,7 @@ fn main() -> Result<()> {
         let state = Arc::new(ServerState::new(
             model,
             tokenizer,
-            "Jeff-LLM-001".into(),
+            args.model_name.clone(),
             param_count,
             "bpe-4096".into(),
             credentials,
