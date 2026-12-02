@@ -57,7 +57,7 @@ def last_with(path: Path, key: str) -> dict | None:
     return found
 
 
-def build_status(run_dir: Path, max_steps: int, training: bool) -> dict:
+def build_status(run_dir: Path, max_steps: int, training: bool, tokens_per_step: int) -> dict:
     log = last_jsonl(run_dir / "train_log.jsonl") or {}
     summary_path = run_dir / "summary.json"
     summary = None
@@ -89,7 +89,7 @@ def build_status(run_dir: Path, max_steps: int, training: bool) -> dict:
         "max_steps": max_steps,
         "progress": round(min(1.0, step / max_steps), 4) if max_steps else None,
         "tokens_processed": tokens,
-        "target_tokens": int(max_steps * 8192),
+        "target_tokens": int(max_steps * tokens_per_step),
         "tokens_per_sec": round(tps, 1),
         "elapsed_sec": round(elapsed, 1),
         "eta_sec": eta,
@@ -109,6 +109,8 @@ def main():
     ap.add_argument("--remote", default="root@77.216.174.221")
     ap.add_argument("--ssh-key", default="/home/ruffl/.ssh/jeff_vps")
     ap.add_argument("--remote-path", default="/home/jeff/app/training_status.json")
+    ap.add_argument("--tokens-per-step", type=int, default=2048,
+                   help="micro_batch_size × context × grad_accum_steps")
     ap.add_argument("--interval", type=int, default=10)
     ap.add_argument("--once", action="store_true")
     args = ap.parse_args()
@@ -123,7 +125,7 @@ def main():
             capture_output=True,
         ).returncode == 0
 
-        status = build_status(run_dir, args.max_steps, training)
+        status = build_status(run_dir, args.max_steps, training, args.tokens_per_step)
         local_out.write_text(json.dumps(status, indent=2))
 
         subprocess.run(

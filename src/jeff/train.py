@@ -184,17 +184,21 @@ def train(config: TrainConfig, dataset, val_dataset=None, tokenizer=None) -> dic
         accum_loss = 0.0
 
         for micro_step in range(config.grad_accum_steps):
-            idx = np.random.randint(0, len(dataset))
-            x, y = dataset[idx]
-            x = torch.from_numpy(x).unsqueeze(0).to(config.device)
-            y = torch.from_numpy(y).unsqueeze(0).to(config.device)
+            xs, ys = [], []
+            for _ in range(config.micro_batch_size):
+                idx = np.random.randint(0, len(dataset))
+                x_i, y_i = dataset[idx]
+                xs.append(x_i)
+                ys.append(y_i)
+            x = torch.from_numpy(np.stack(xs)).to(config.device)
+            y = torch.from_numpy(np.stack(ys)).to(config.device)
 
             _, loss = model(x, y)
             loss = loss / config.grad_accum_steps
             loss.backward()
             accum_loss += loss.item()
 
-            tokens_processed += x.numel()
+            tokens_processed += int(x.numel())
 
         grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), config.grad_clip)
         optimizer.step()
