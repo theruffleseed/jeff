@@ -28,18 +28,20 @@
   /* ---------- Background: just the ASCII animation ---------- */
   .bg {
     position:fixed; inset:0; z-index:0;
-    display:flex; align-items:center; justify-content:center;
     background:#05070a;
     overflow:hidden;
+    display:flex; align-items:center; justify-content:center;
   }
-  /* The web component sizes itself; scale it to cover the viewport. */
+  /* The piece is a fixed 200x100 cell grid (wide). To fill tall/narrow
+     viewports we scale it with "cover" semantics, computed in JS.
+     Scaling about the center keeps it centered via the flex parent. */
   .bg ascii-art {
     display:block;
-    transform:scale(1.15);
+    transform:scale(var(--art-scale, 1));
     transform-origin:center center;
     opacity:.95;
-    /* Keep the art bright so it reads through the 10% glass. */
     filter:saturate(.95) brightness(1.02);
+    will-change:transform;
   }
   .bg-fallback {
     position:absolute; inset:0;
@@ -180,7 +182,6 @@
   @media (max-width:420px) {
     .wrap { padding:16px; }
     .card { padding:28px 22px 22px; border-radius:20px; }
-    .bg ascii-art { transform:scale(1.4); }
   }
   @media (prefers-reduced-motion: reduce) {
     .bg ascii-art { opacity:.3; }
@@ -223,6 +224,47 @@
 const form = document.getElementById('form');
 const submit = document.getElementById('submit');
 const errorEl = document.getElementById('error');
+
+// --- Cover the viewport with the fixed-ratio ASCII piece ---
+// The piece is 200x100 cells, i.e. a 2:1 box. On a tall phone the viewport
+// is ~1:2, so scaling by height alone would make it enormous horizontally;
+// scaling by width alone leaves it small and centered. We measure the
+// rendered element and scale so it covers, then clamp the upper bound.
+function fitArt() {
+  const art = document.querySelector('.bg ascii-art');
+  if (!art) return;
+
+  // offsetWidth/offsetHeight are layout sizes and ignore CSS transforms,
+  // so repeated calls stay stable.
+  const baseW = art.offsetWidth;
+  const baseH = art.offsetHeight;
+  if (!baseW || !baseH) return;
+
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+
+  // "cover": the larger ratio fills both dimensions.
+  const scale = Math.max(vw / baseW, vh / baseH);
+  const clamped = Math.min(Math.max(scale, 1), 3.2);
+  art.style.setProperty('--art-scale', clamped.toFixed(3));
+}
+
+function scheduleFit() {
+  requestAnimationFrame(() => {
+    fitArt();
+    // The web component may size itself just after first paint.
+    setTimeout(fitArt, 120);
+    setTimeout(fitArt, 400);
+  });
+}
+
+window.addEventListener('resize', scheduleFit);
+window.addEventListener('orientationchange', scheduleFit);
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', scheduleFit);
+}
+scheduleFit();
+window.addEventListener('load', scheduleFit);
 
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
