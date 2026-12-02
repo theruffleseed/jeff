@@ -1,14 +1,17 @@
 //! Jeff inference runtime — loads a trained checkpoint and generates text.
 
 mod model;
+mod server;
 
 use anyhow::{Context, Result};
 use candle_core::{DType, Device, Tensor};
 use candle_nn::VarBuilder;
 use clap::Parser;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use model::{ModelConfig, TinyTransformer};
+use server::ServerState;
 
 #[derive(Parser)]
 #[command(name = "jeff-runtime", about = "Jeff LM inference runtime")]
@@ -44,6 +47,10 @@ struct Args {
     /// Random seed
     #[arg(long, default_value_t = 42)]
     seed: u64,
+
+    /// Start HTTP test server on this port (0 = disabled)
+    #[arg(long, default_value_t = 0)]
+    serve: u16,
 }
 
 fn main() -> Result<()> {
@@ -78,6 +85,24 @@ fn main() -> Result<()> {
         )?
     };
     let model = TinyTransformer::load(model_config, vb)?;
+
+    // Start HTTP server if requested
+    if args.serve > 0 {
+        let d = model.config.d_model;
+        let v = model.config.vocab_size;
+        let l = model.config.n_layers;
+        let f = model.config.d_ff;
+        let t = model.config.context_length;
+        let param_count = v * d + t * d + l * (4 * d * d + 2 * d * f + 4 * d) + 2 * d;
+        let state = Arc::new(ServerState {
+            model,
+            tokenizer,
+            model_name: "Jeff-LLM-001".into(),
+            parameter_count: param_count,
+            tokenizer_name: "bpe-4096".into(),
+        });
+        return server::run_server(state, args.serve);
+    }
 
     // Encode prompt
     let encoding = tokenizer
