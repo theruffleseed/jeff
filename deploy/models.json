@@ -14,6 +14,18 @@
       "test_bpb": 2.2018
     },
     {
+      "id": "baseline-full-v2",
+      "status": "archived",
+      "run": "baseline_full_v2",
+      "parameters": 5839360,
+      "training_tokens": 12288000,
+      "step": 1450,
+      "tokenizer": "bpe",
+      "train_bpb": 1.871,
+      "val_bpb": 1.7883,
+      "test_bpb": 1.8717
+    },
+    {
       "id": "baseline-full",
       "status": "archived",
       "run": "baseline_full",
@@ -33,6 +45,18 @@
       "training_tokens": null,
       "step": 750,
       "tokenizer": "bpe",
+      "train_bpb": null,
+      "val_bpb": null,
+      "test_bpb": null
+    },
+    {
+      "id": "batch-sanity",
+      "status": "archived",
+      "run": "batch_sanity",
+      "parameters": 5839360,
+      "training_tokens": 24576,
+      "step": null,
+      "tokenizer": null,
       "train_bpb": null,
       "val_bpb": null,
       "test_bpb": null
