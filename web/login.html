@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Sign in · Jeff</title>
+<script type="module" src="https://ascii.rest/ascii.js"></script>
 <style>
   @font-face { font-family: "OpenMono"; src: url("/fonts/OpenMono-Regular.woff2") format("woff2"); font-weight: 400; font-display: swap; }
   @font-face { font-family: "OpenMono"; src: url("/fonts/OpenMono-SemiBold.woff2") format("woff2"); font-weight: 600; font-display: swap; }
@@ -18,38 +19,39 @@
   html, body { height:100%; }
   body {
     font-family:"OpenMono", ui-monospace, monospace;
-    background:#07090c; color:var(--text);
+    background:#05070a; color:var(--text);
     font-size:13px; line-height:1.55;
     -webkit-font-smoothing:antialiased;
     overflow:hidden;
   }
 
-  /* ---------- Background: ASCII "edge orbit" ---------- */
+  /* ---------- Background: just the ASCII animation ---------- */
   .bg {
     position:fixed; inset:0; z-index:0;
-    background:
-      radial-gradient(1200px 700px at 50% 55%, #10202b 0%, #07090c 65%, #05070a 100%);
+    display:flex; align-items:center; justify-content:center;
+    background:#05070a;
     overflow:hidden;
   }
-  .bg iframe {
-    position:absolute; inset:0;
-    width:100%; height:100%;
-    border:0; display:block;
-    /* The artwork is dark; keep the login card readable. */
-    filter: saturate(0.9) brightness(0.85);
+  /* The web component sizes itself; scale it to cover the viewport. */
+  .bg ascii-art {
+    display:block;
+    transform:scale(1.15);
+    transform-origin:center center;
+    opacity:.95;
+    /* Keep the art dark and cool so the glass card reads clearly. */
+    filter:saturate(.85) brightness(.9);
   }
-  /* If the artwork fails or is blocked, this remains visible. */
   .bg-fallback {
     position:absolute; inset:0;
-    background-image:
-      radial-gradient(circle at 20% 30%, rgba(147,197,114,.20), transparent 45%),
-      radial-gradient(circle at 78% 68%, rgba(147,197,114,.13), transparent 50%),
-      radial-gradient(circle at 55% 15%, rgba(120,170,200,.10), transparent 45%);
+    background:
+      radial-gradient(900px 600px at 25% 30%, rgba(147,197,114,.18), transparent 55%),
+      radial-gradient(1000px 700px at 75% 70%, rgba(90,150,190,.14), transparent 60%),
+      radial-gradient(700px 500px at 55% 10%, rgba(147,197,114,.08), transparent 55%);
     pointer-events:none;
   }
   .bg-veil {
     position:absolute; inset:0;
-    background:linear-gradient(180deg, rgba(5,8,11,.55) 0%, rgba(5,8,11,.30) 45%, rgba(5,8,11,.65) 100%);
+    background:linear-gradient(180deg, rgba(3,5,8,.45) 0%, rgba(3,5,8,.20) 45%, rgba(3,5,8,.60) 100%);
     pointer-events:none;
   }
 
@@ -60,61 +62,110 @@
     display:flex; align-items:center; justify-content:center;
     padding:24px;
   }
+
   .card {
+    position:relative;
     width:100%; max-width:368px;
     padding:34px 30px 28px;
-    border-radius:22px;
-    background:rgba(255,255,255,.72);
-    border:1px solid rgba(255,255,255,.55);
+    border-radius:24px;
+
+    /* Much more transparent */
+    background:rgba(255,255,255,.28);
+    border:1px solid rgba(255,255,255,.42);
     box-shadow:
-      0 24px 70px rgba(0,0,0,.45),
-      inset 0 1px 0 rgba(255,255,255,.65);
-    backdrop-filter: blur(22px) saturate(150%);
-    -webkit-backdrop-filter: blur(22px) saturate(150%);
+      0 28px 80px rgba(0,0,0,.42),
+      inset 0 1px 0 rgba(255,255,255,.55),
+      inset 0 -1px 0 rgba(255,255,255,.10);
+    backdrop-filter:blur(16px) saturate(130%);
+    -webkit-backdrop-filter:blur(16px) saturate(130%);
+    overflow:hidden;
+    isolation:isolate;
   }
 
-  .brand h1 { font-size:22px; font-weight:600; letter-spacing:-0.02em; color:var(--pistachio-dark); }
-  .brand p { font-size:11px; color:#5f6a5b; margin-top:4px; margin-bottom:26px; }
+  /* Grain / noise layer */
+  .card::before {
+    content:"";
+    position:absolute; inset:0;
+    z-index:-1;
+    pointer-events:none;
+    opacity:.55;
+    mix-blend-mode:overlay;
+    background-image:url("data:image/svg+xml;utf8,\
+<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'>\
+<filter id='n'>\
+<feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/>\
+<feColorMatrix type='saturate' values='0'/>\
+</filter>\
+<rect width='180' height='180' filter='url(%23n)' opacity='0.55'/>\
+</svg>");
+    background-size:180px 180px;
+  }
 
-  label { display:block; font-size:11px; color:#5f6a5b; margin-bottom:6px; }
+  /* Subtle top sheen */
+  .card::after {
+    content:"";
+    position:absolute; inset:0;
+    z-index:-1;
+    pointer-events:none;
+    background:linear-gradient(160deg, rgba(255,255,255,.32) 0%, rgba(255,255,255,.04) 38%, rgba(255,255,255,0) 60%);
+  }
+
+  .brand h1 {
+    font-size:22px; font-weight:600; letter-spacing:-0.02em;
+    color:#3f6a22;
+    text-shadow:0 1px 0 rgba(255,255,255,.45);
+  }
+  .brand p { font-size:11px; color:#44503f; margin-top:4px; margin-bottom:26px; }
+
+  label { display:block; font-size:11px; color:#414c3d; margin-bottom:6px; }
   .field { margin-bottom:14px; }
+
   input {
     width:100%; padding:12px 16px; border-radius:999px;
-    border:1px solid rgba(43,47,42,.16);
-    background:rgba(255,255,255,.85);
-    color:var(--text); font-family:inherit; font-size:13px; outline:none;
+    border:1px solid rgba(255,255,255,.55);
+    background:rgba(255,255,255,.34);
+    color:#1f241d; font-family:inherit; font-size:13px; outline:none;
+    backdrop-filter:blur(6px);
+    -webkit-backdrop-filter:blur(6px);
     transition:border-color .15s, box-shadow .15s, background .15s;
   }
-  input::placeholder { color:#9aa196; }
+  input::placeholder { color:#5c6757; }
   input:focus {
-    border-color:var(--pistachio);
-    background:#fff;
-    box-shadow:0 0 0 3px rgba(147,197,114,.30);
+    border-color:rgba(147,197,114,.95);
+    background:rgba(255,255,255,.60);
+    box-shadow:0 0 0 3px rgba(147,197,114,.28);
   }
+
   button {
     width:100%; margin-top:10px; padding:13px 20px; border-radius:999px;
-    border:1px solid var(--pistachio); background:var(--pistachio);
+    border:1px solid rgba(147,197,114,.85);
+    background:rgba(147,197,114,.90);
     color:#fff; font-family:inherit; font-size:13px; font-weight:600;
-    cursor:pointer; transition:background .15s, transform .15s;
+    cursor:pointer;
+    backdrop-filter:blur(4px);
+    -webkit-backdrop-filter:blur(4px);
+    transition:background .15s, transform .15s;
+    text-shadow:0 1px 2px rgba(40,70,20,.35);
   }
-  button:hover { background:var(--pistachio-mid); border-color:var(--pistachio-mid); }
+  button:hover { background:rgba(127,174,90,.95); }
   button:active { transform:translateY(1px); }
-  button:disabled { background:#cdd4c7; border-color:#cdd4c7; color:#fff; cursor:not-allowed; }
+  button:disabled { background:rgba(210,218,204,.55); border-color:rgba(210,218,204,.55); cursor:not-allowed; }
 
   .error {
     display:none; margin-top:14px; padding:9px 14px; border-radius:12px;
-    background:rgba(253,242,242,.92); border:1px solid #f3d6d6;
-    color:#a04545; font-size:11px;
+    background:rgba(253,242,242,.55); border:1px solid rgba(243,214,214,.7);
+    color:#8f2f2f; font-size:11px;
   }
   .error.show { display:block; }
-  .foot { margin-top:20px; font-size:10px; color:#6b7568; text-align:center; }
+  .foot { margin-top:20px; font-size:10px; color:#48543f; text-align:center; }
 
   @media (max-width:420px) {
     .wrap { padding:16px; }
-    .card { padding:28px 22px 22px; border-radius:18px; }
+    .card { padding:28px 22px 22px; border-radius:20px; }
+    .bg ascii-art { transform:scale(1.4); }
   }
   @media (prefers-reduced-motion: reduce) {
-    .bg iframe { display:none; }
+    .bg ascii-art { opacity:.3; }
   }
 </style>
 </head>
@@ -122,14 +173,7 @@
 
 <div class="bg" aria-hidden="true">
   <div class="bg-fallback"></div>
-  <iframe
-    id="art"
-    src="https://ascii.rest/edge-orbit/"
-    title="edge orbit — ASCII art background"
-    loading="lazy"
-    tabindex="-1"
-    scrolling="no"
-    sandbox="allow-scripts allow-same-origin"></iframe>
+  <ascii-art piece="edge-orbit"></ascii-art>
   <div class="bg-veil"></div>
 </div>
 
