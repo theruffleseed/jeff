@@ -1,25 +1,77 @@
 {
-  "current": "Jeff-LLM-001",
+  "current": "baseline-3m",
   "models": [
     {
-      "id": "Jeff-LLM-001",
+      "id": "baseline-3m",
       "status": "live",
+      "run": "baseline_3m",
       "parameters": 5839360,
-      "context_length": 256,
-      "tokenizer": "bpe-4096",
       "training_tokens": 3072000,
-      "val_bpb": null,
-      "notes": "Initial reproducible baseline"
+      "step": 2300,
+      "tokenizer": "bpe",
+      "train_bpb": 1.8917,
+      "val_bpb": 2.1358,
+      "test_bpb": 2.2018
     },
     {
-      "id": "Jeff-LLM-002-50M",
-      "status": "candidate",
+      "id": "baseline-1k",
+      "status": "archived",
+      "run": "baseline_1k",
+      "parameters": null,
+      "training_tokens": null,
+      "step": 750,
+      "tokenizer": "bpe",
+      "train_bpb": null,
+      "val_bpb": null,
+      "test_bpb": null
+    },
+    {
+      "id": "byte-1k",
+      "status": "archived",
+      "run": "byte_1k",
+      "parameters": 854656,
+      "training_tokens": 1024000,
+      "step": 950,
+      "tokenizer": "byte",
+      "train_bpb": null,
+      "val_bpb": null,
+      "test_bpb": null
+    },
+    {
+      "id": "smoke",
+      "status": "archived",
+      "run": "smoke",
       "parameters": 5839360,
-      "context_length": 256,
-      "tokenizer": "bpe-4096",
-      "training_tokens": 51200000,
-      "val_bpb": 1.9077,
-      "notes": "Best local full-corpus candidate; not promoted"
+      "training_tokens": 25600,
+      "step": null,
+      "tokenizer": null,
+      "train_bpb": null,
+      "val_bpb": null,
+      "test_bpb": null
+    },
+    {
+      "id": "smoke-baseline",
+      "status": "archived",
+      "run": "smoke_baseline",
+      "parameters": 5839360,
+      "training_tokens": 25600,
+      "step": null,
+      "tokenizer": null,
+      "train_bpb": null,
+      "val_bpb": null,
+      "test_bpb": null
+    },
+    {
+      "id": "smoke-byte",
+      "status": "archived",
+      "run": "smoke_byte",
+      "parameters": 854656,
+      "training_tokens": 25600,
+      "step": null,
+      "tokenizer": null,
+      "train_bpb": null,
+      "val_bpb": null,
+      "test_bpb": null
     }
   ]
 }

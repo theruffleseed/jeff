@@ -236,6 +236,11 @@
     </div>
   </div>
 
+  <div>
+    <div class="section-label">Registry · val bits/byte</div>
+    <div id="registry" style="display:flex;flex-direction:column;gap:6px;"></div>
+  </div>
+
   <button class="btn-ghost" onclick="clearChat()">Clear chat</button>
 
   <div class="spacer"></div>
@@ -344,6 +349,24 @@ async function checkStatus() {
 function setLatency(sec) {
   $('s-latency').textContent = sec + 's';
   $('t-latency').textContent = sec + 's';
+}
+
+async function loadRegistry() {
+  try {
+    const r = await fetch('api/models', { cache: 'no-store' });
+    const d = await r.json();
+    const el = $('registry');
+    el.innerHTML = '';
+    (d.models || []).forEach(m => {
+      const row = document.createElement('div');
+      row.className = 'stat-pill';
+      const bpb = (m.val_bpb != null) ? Number(m.val_bpb).toFixed(4) : '—';
+      const label = m.status === 'live' ? m.id : m.id;
+      row.innerHTML = '<span>' + label + '</span><b>' + bpb + '</b>';
+      if (m.status !== 'live') row.style.opacity = '0.6';
+      el.appendChild(row);
+    });
+  } catch (e) { /* registry is optional */ }
 }
 
 function addMsg(text, role) {
@@ -483,6 +506,7 @@ $('prompt').addEventListener('keydown', e => { if (e.key === 'Enter') sendChat()
 $('compare-prompt').addEventListener('keydown', e => { if (e.key === 'Enter') runCompare(); });
 
 checkStatus();
+loadRegistry();
 </script>
 </body>
 </html>
