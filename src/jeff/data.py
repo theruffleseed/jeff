@@ -77,27 +77,42 @@ class ShardDataset:
         manifest = json.loads(manifest_path.read_text())
 
         self.shards = []
+        self._cumulative = []
+        total = 0
         for shard_name in manifest["shards"]:
             shard_path = shard_dir / shard_name
             arr = np.memmap(shard_path, dtype=np.uint16, mode="r")
             self.shards.append(arr)
+            # Number of valid (context+1)-windows in this shard
+            n_windows = max(0, len(arr) - self.context_length)
+            total += n_windows
+            self._cumulative.append(total)
 
         self.total_tokens = sum(len(s) for s in self.shards)
+        self._length = total
 
     def __len__(self) -> int:
-        return max(0, self.total_tokens - self.context_length - 1)
+        return self._length
 
     def __getitem__(self, idx: int) -> tuple[np.ndarray, np.ndarray]:
-        # Simple linear indexing across shards
-        pos = idx
-        for shard in self.shards:
-            if pos + self.context_length + 1 <= len(shard):
-                chunk = np.array(
-                    shard[pos : pos + self.context_length + 1], dtype=np.int64
-                )
-                return chunk[:-1], chunk[1:]
-            pos -= len(shard) - self.context_length - 1
-        raise IndexError(f"Index {idx} out of range")
+        if idx < 0 or idx >= self._length:
+            raise IndexError(f"Index {idx} out of range [0, {self._length})")
+
+        # Find the shard containing this index
+        shard_idx = 0
+        for i, cum in enumerate(self._cumulative):
+            if idx < cum:
+                shard_idx = i
+                break
+
+        shard = self.shards[shard_idx]
+        prev_cum = self._cumulative[shard_idx - 1] if shard_idx > 0 else 0
+        local_idx = idx - prev_cum
+
+        chunk = np.array(
+            shard[local_idx : local_idx + self.context_length + 1], dtype=np.int64
+        )
+        return chunk[:-1], chunk[1:]
 
 
 def compute_file_hash(path: str | Path) -> str:
