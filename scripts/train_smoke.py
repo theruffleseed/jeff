@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
 from jeff.data import ShardDataset
 from jeff.model import ModelConfig
+from jeff.tokenizer import load_tokenizer
 from jeff.train import TrainConfig, train
 
 
@@ -17,6 +18,7 @@ def main():
     parser.add_argument("--data-dir", default="data/wikitext103/bpe")
     parser.add_argument("--output-dir", default="runs/smoke")
     parser.add_argument("--model", choices=["control", "baseline"], default="control")
+    parser.add_argument("--tokenizer", default=None, help="tokenizer.json for bits/byte validation")
     parser.add_argument("--max-steps", type=int, default=100)
     parser.add_argument("--micro-batch-size", type=int, default=4)
     parser.add_argument("--grad-accum-steps", type=int, default=1)
@@ -24,6 +26,8 @@ def main():
     args = parser.parse_args()
 
     model_config = ModelConfig.control() if args.model == "control" else ModelConfig()
+
+    tokenizer = load_tokenizer(args.tokenizer) if args.tokenizer else None
 
     train_dataset = ShardDataset(Path(args.data_dir) / "train", context_length=256)
     val_dataset = ShardDataset(Path(args.data_dir) / "validation", context_length=256)
@@ -43,7 +47,7 @@ def main():
         output_dir=args.output_dir,
     )
 
-    summary = train(config, train_dataset, val_dataset)
+    summary = train(config, train_dataset, val_dataset, tokenizer)
     print(f"\nSmoke test complete. Summary saved to {args.output_dir}/summary.json")
 
 

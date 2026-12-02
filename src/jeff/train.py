@@ -75,9 +75,18 @@ def estimate_loss(
     model: TinyTransformer,
     dataset,
     config: TrainConfig,
+    tokenizer=None,
 ) -> dict[str, float]:
+    """Estimate validation loss, and bits/byte when a tokenizer is provided.
+
+    Bits/byte is the tokenizer-independent metric, so it is the correct
+    quantity for checkpoint selection and cross-run comparison.
+    """
     model.eval()
     losses = []
+    total_nats = 0.0
+    total_bytes = 0
+    total_tokens = 0
 
     for i in range(config.eval_steps):
         idx = np.random.randint(0, len(dataset))
@@ -87,8 +96,20 @@ def estimate_loss(
         _, loss = model(x, y)
         losses.append(loss.item())
 
+        if tokenizer is not None:
+            n = y.numel()
+            total_nats += loss.item() * n
+            total_tokens += n
+            ids = [int(t) for t in y.flatten().tolist() if int(t) >= 3]
+            text = tokenizer.decode(ids)
+            total_bytes += len(text.encode("utf-8"))
+
     model.train()
-    return {"val_loss": float(np.mean(losses))}
+    result = {"val_loss": float(np.mean(losses))}
+    if tokenizer is not None and total_bytes > 0:
+        result["val_bpb"] = (total_nats / total_bytes) / math.log(2)
+        result["val_tokens"] = total_tokens
+    return result
 
 
 def save_checkpoint(
@@ -131,7 +152,7 @@ def load_checkpoint(
     return checkpoint
 
 
-def train(config: TrainConfig, dataset, val_dataset=None) -> dict:
+def train(config: TrainConfig, dataset, val_dataset=None, tokenizer=None) -> dict:
     torch.manual_seed(config.seed)
     np.random.seed(config.seed)
 
@@ -152,6 +173,7 @@ def train(config: TrainConfig, dataset, val_dataset=None) -> dict:
     tokens_processed = 0
     start_time = time.time()
     best_val_loss = float("inf")
+    best_val_bpb = float("inf")
 
     while step < config.max_steps:
         lr = get_lr(step, config)
@@ -197,16 +219,29 @@ def train(config: TrainConfig, dataset, val_dataset=None) -> dict:
             )
 
         if val_dataset is not None and step > 0 and step % config.eval_interval == 0:
-            val_metrics = estimate_loss(model, val_dataset, config)
+            val_metrics = estimate_loss(model, val_dataset, config, tokenizer)
             log_entry.update(val_metrics)
-            print(f"  val_loss: {val_metrics['val_loss']:.4f}")
+            bpb_str = f" | val_bpb {val_metrics['val_bpb']:.4f}" if "val_bpb" in val_metrics else ""
+            print(f"  val_loss: {val_metrics['val_loss']:.4f}{bpb_str}")
 
-            if val_metrics["val_loss"] < best_val_loss:
+            # Prefer bits/byte for selection; it is tokenizer-independent.
+            improved = False
+            if "val_bpb" in val_metrics:
+                if val_metrics["val_bpb"] < best_val_bpb:
+                    best_val_bpb = val_metrics["val_bpb"]
+                    improved = True
+            elif val_metrics["val_loss"] < best_val_loss:
+                improved = True
+
+            if improved:
                 best_val_loss = val_metrics["val_loss"]
                 save_checkpoint(
                     model, optimizer, step, config,
                     output_dir / "best_checkpoint.pt",
-                    extra={"val_loss": best_val_loss},
+                    extra={
+                        "val_loss": best_val_loss,
+                        "val_bpb": best_val_bpb if "val_bpb" in val_metrics else None,
+                    },
                 )
 
         if step > 0 and step % config.checkpoint_interval == 0:
@@ -234,6 +269,7 @@ def train(config: TrainConfig, dataset, val_dataset=None) -> dict:
         "tokens_per_sec": round(tokens_processed / total_time, 1),
         "final_train_loss": accum_loss,
         "best_val_loss": best_val_loss,
+        "best_val_bpb": best_val_bpb if best_val_bpb != float("inf") else None,
     }
 
     (output_dir / "summary.json").write_text(json.dumps(summary, indent=2))
