@@ -1,16 +1,14 @@
 //! Simple HTTP server for browser-based model testing.
 
 use anyhow::Result;
-use candle_core::{DType, Device, Tensor};
-use candle_nn::VarBuilder;
+use candle_core::{Device, Tensor};
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
-use crate::model::{ModelConfig, TinyTransformer};
+use crate::model::TinyTransformer;
 
 #[derive(Deserialize)]
 struct GenerateRequest {
@@ -18,6 +16,7 @@ struct GenerateRequest {
     max_tokens: Option<usize>,
     temperature: Option<f64>,
     top_k: Option<usize>,
+    seed: Option<u64>,
 }
 
 #[derive(Serialize)]
@@ -66,34 +65,32 @@ pub fn run_server(state: Arc<ServerState>, port: u16) -> Result<()> {
 }
 
 fn handle_connection(mut stream: TcpStream, state: &ServerState) -> Result<()> {
-    let mut buffer = [0u8; 8192];
+    let mut buffer = [0u8; 65536];
     let n = stream.read(&mut buffer)?;
-    let request = String::from_utf8_lossy(&buffer[..n]);
+    let request = String::from_utf8_lossy(&buffer[..n]).into_owned();
 
     let first_line = request.lines().next().unwrap_or("");
     let parts: Vec<&str> = first_line.split_whitespace().collect();
     if parts.len() < 2 {
         return Ok(());
     }
-    let method = parts[0];
+    let method = if parts[0] == "HEAD" { "GET" } else { parts[0] };
     let path = parts[1];
-    // Treat HEAD as GET; browsers use GET for fonts and assets.
-    let method = if method == "HEAD" { "GET" } else { method };
 
-    let response = match (method, path) {
-        ("GET", "/") => serve_html(),
-        ("GET", "/fonts/OpenMono-Regular.woff2") => serve_font(
-            include_bytes!("../../web/fonts/OpenMono-Regular.woff2"),
-        ),
-        ("GET", "/fonts/OpenMono-Medium.woff2") => serve_font(
-            include_bytes!("../../web/fonts/OpenMono-Medium.woff2"),
-        ),
-        ("GET", "/fonts/OpenMono-SemiBold.woff2") => serve_font(
-            include_bytes!("../../web/fonts/OpenMono-SemiBold.woff2"),
-        ),
-        ("GET", "/fonts/OpenMono-Bold.woff2") => serve_font(
-            include_bytes!("../../web/fonts/OpenMono-Bold.woff2"),
-        ),
+    match (method, path) {
+        ("GET", "/") => write_all(&mut stream, &serve_html()),
+        ("GET", "/fonts/OpenMono-Regular.woff2") => {
+            write_all(&mut stream, &serve_font(include_bytes!("../../web/fonts/OpenMono-Regular.woff2")))
+        }
+        ("GET", "/fonts/OpenMono-Medium.woff2") => {
+            write_all(&mut stream, &serve_font(include_bytes!("../../web/fonts/OpenMono-Medium.woff2")))
+        }
+        ("GET", "/fonts/OpenMono-SemiBold.woff2") => {
+            write_all(&mut stream, &serve_font(include_bytes!("../../web/fonts/OpenMono-SemiBold.woff2")))
+        }
+        ("GET", "/fonts/OpenMono-Bold.woff2") => {
+            write_all(&mut stream, &serve_font(include_bytes!("../../web/fonts/OpenMono-Bold.woff2")))
+        }
         ("GET", "/api/status") => {
             let status = StatusResponse {
                 model: state.model_name.clone(),
@@ -102,52 +99,263 @@ fn handle_connection(mut stream: TcpStream, state: &ServerState) -> Result<()> {
                 tokenizer: state.tokenizer_name.clone(),
                 status: "online".into(),
             };
-            json_response(&serde_json::to_string(&status)?)
+            write_all(&mut stream, &json_response(&serde_json::to_string(&status)?))
         }
+        ("GET", "/api/models") => write_all(&mut stream, &json_response(&models_json(state))),
         ("POST", "/api/generate") => {
-            let body_start = request.find("\r\n\r\n").map(|i| i + 4).unwrap_or(0);
-            let body = &request[body_start..];
-            let req: GenerateRequest = serde_json::from_str(body)?;
-            let start = Instant::now();
-
-            let encoding = state
-                .tokenizer
-                .encode(req.prompt.as_str(), false)
-                .map_err(|e| anyhow::anyhow!("encode: {e}"))?;
-            let ids = encoding.get_ids();
-            let input = Tensor::new(ids, &Device::Cpu)?.unsqueeze(0)?;
-
-            let max_tokens = req.max_tokens.unwrap_or(100).min(500);
-            let temperature = req.temperature.unwrap_or(0.8).max(0.1).min(2.0);
-            let top_k = req.top_k.unwrap_or(40);
-
-            let output = state.model.generate(
-                &input,
-                max_tokens,
-                temperature,
-                if top_k > 0 { Some(top_k) } else { None },
-            )?;
-
-            let output_ids = output.squeeze(0)?.to_vec1::<u32>()?;
-            let text = state
-                .tokenizer
-                .decode(&output_ids, true)
-                .map_err(|e| anyhow::anyhow!("decode: {e}"))?;
-
-            let resp = GenerateResponse {
-                text,
-                tokens: output_ids.len(),
-                model: state.model_name.clone(),
-                elapsed_ms: start.elapsed().as_millis(),
+            let req: GenerateRequest = match parse_body(&request) {
+                Ok(r) => r,
+                Err(e) => return write_all(&mut stream, &bad_request(&e.to_string())),
             };
-            json_response(&serde_json::to_string(&resp)?)
+            match generate(state, &req) {
+                Ok(resp) => write_all(&mut stream, &json_response(&serde_json::to_string(&resp)?)),
+                Err(e) => write_all(&mut stream, &server_error(&e.to_string())),
+            }
         }
-        _ => not_found(),
-    };
+        ("POST", "/api/generate_stream") => {
+            let req: GenerateRequest = match parse_body(&request) {
+                Ok(r) => r,
+                Err(e) => return write_all(&mut stream, &bad_request(&e.to_string())),
+            };
+            generate_stream(&mut stream, state, &req)
+        }
+        _ => write_all(&mut stream, &not_found()),
+    }
+}
 
-    stream.write_all(&response)?;
+fn parse_body(request: &str) -> Result<GenerateRequest> {
+    let body_start = request.find("\r\n\r\n").map(|i| i + 4).unwrap_or(0);
+    let body = &request[body_start..];
+    Ok(serde_json::from_str(body)?)
+}
+
+fn write_all(stream: &mut TcpStream, bytes: &[u8]) -> Result<()> {
+    stream.write_all(bytes)?;
     stream.flush()?;
     Ok(())
+}
+
+// ---- sampling ----
+
+struct Rng(u64);
+
+impl Rng {
+    fn new(seed: u64) -> Self {
+        Rng(seed.wrapping_mul(2862933555777941757).wrapping_add(3037000493) | 1)
+    }
+    fn next_u64(&mut self) -> u64 {
+        let mut x = self.0;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        self.0 = x;
+        x
+    }
+    fn next_f64(&mut self) -> f64 {
+        (self.next_u64() >> 11) as f64 / (1u64 << 53) as f64
+    }
+}
+
+fn sample_token(logits: &[f32], temperature: f64, top_k: usize, rng: &mut Rng) -> u32 {
+    if logits.is_empty() {
+        return 0;
+    }
+    if temperature <= 1e-6 {
+        let mut best = 0usize;
+        for (i, &v) in logits.iter().enumerate() {
+            if v > logits[best] {
+                best = i;
+            }
+        }
+        return best as u32;
+    }
+
+    let mut scaled: Vec<f32> = logits.iter().map(|&v| (v as f64 / temperature) as f32).collect();
+
+    if top_k > 0 && top_k < scaled.len() {
+        let mut order: Vec<usize> = (0..scaled.len()).collect();
+        order.sort_unstable_by(|&a, &b| scaled[b].partial_cmp(&scaled[a]).unwrap_or(std::cmp::Ordering::Equal));
+        let threshold = scaled[order[top_k - 1]];
+        for v in scaled.iter_mut() {
+            if *v < threshold {
+                *v = f32::NEG_INFINITY;
+            }
+        }
+    }
+
+    let max = scaled.iter().cloned().fold(f32::NEG_INFINITY, f32::max);
+    let mut sum = 0f64;
+    for v in scaled.iter_mut() {
+        let e = ((*v - max) as f64).exp();
+        *v = e as f32;
+        sum += e;
+    }
+    if sum <= 0.0 || !sum.is_finite() {
+        return 0;
+    }
+
+    let mut r = rng.next_f64() * sum;
+    for (i, &v) in scaled.iter().enumerate() {
+        r -= v as f64;
+        if r <= 0.0 {
+            return i as u32;
+        }
+    }
+    (scaled.len() - 1) as u32
+}
+
+fn next_logits(state: &ServerState, tokens: &[u32]) -> Result<Vec<f32>> {
+    let ctx = state.model.config.context_length;
+    let start = tokens.len().saturating_sub(ctx);
+    let window = &tokens[start..];
+    let input = Tensor::new(window, &Device::Cpu)?.unsqueeze(0)?;
+    let logits = state.model.forward(&input)?;
+    let t = logits.dim(1)?;
+    let last = logits.narrow(1, t - 1, 1)?.squeeze(1)?.squeeze(0)?;
+    Ok(last.to_vec1::<f32>()?)
+}
+
+fn decode_ids(state: &ServerState, ids: &[u32]) -> String {
+    state.tokenizer.decode(ids, true).unwrap_or_default()
+}
+
+fn generate(state: &ServerState, req: &GenerateRequest) -> Result<GenerateResponse> {
+    let start = Instant::now();
+    let encoding = state
+        .tokenizer
+        .encode(req.prompt.as_str(), false)
+        .map_err(|e| anyhow::anyhow!("encode: {e}"))?;
+    let mut tokens: Vec<u32> = encoding.get_ids().to_vec();
+    if tokens.is_empty() {
+        tokens.push(1);
+    }
+    let prompt_len = tokens.len();
+
+    let max_tokens = req.max_tokens.unwrap_or(100).min(500);
+    let temperature = req.temperature.unwrap_or(0.8).clamp(0.0, 2.0);
+    let top_k = req.top_k.unwrap_or(40);
+    let seed = req.seed.unwrap_or_else(|| {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(42)
+    });
+    let mut rng = Rng::new(seed);
+
+    for _ in 0..max_tokens {
+        let logits = next_logits(state, &tokens)?;
+        let next = sample_token(&logits, temperature, top_k, &mut rng);
+        tokens.push(next);
+    }
+
+    let text = decode_ids(state, &tokens);
+    Ok(GenerateResponse {
+        text,
+        tokens: tokens.len().saturating_sub(prompt_len),
+        model: state.model_name.clone(),
+        elapsed_ms: start.elapsed().as_millis(),
+    })
+}
+
+fn generate_stream(stream: &mut TcpStream, state: &ServerState, req: &GenerateRequest) -> Result<()> {
+    let start = Instant::now();
+    let encoding = state
+        .tokenizer
+        .encode(req.prompt.as_str(), false)
+        .map_err(|e| anyhow::anyhow!("encode: {e}"))?;
+    let mut tokens: Vec<u32> = encoding.get_ids().to_vec();
+    if tokens.is_empty() {
+        tokens.push(1);
+    }
+    let prompt_len = tokens.len();
+
+    let max_tokens = req.max_tokens.unwrap_or(100).min(500);
+    let temperature = req.temperature.unwrap_or(0.8).clamp(0.0, 2.0);
+    let top_k = req.top_k.unwrap_or(40);
+    let seed = req.seed.unwrap_or_else(|| {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(42)
+    });
+    let mut rng = Rng::new(seed);
+
+    stream.write_all(
+        b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nX-Accel-Buffering: no\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n",
+    )?;
+    stream.flush()?;
+
+    let mut prev = decode_ids(state, &tokens);
+    let mut sent = 0usize;
+
+    for _ in 0..max_tokens {
+        let logits = next_logits(state, &tokens)?;
+        let next = sample_token(&logits, temperature, top_k, &mut rng);
+        tokens.push(next);
+        sent += 1;
+
+        let full = decode_ids(state, &tokens);
+        let delta = if full.starts_with(&prev) {
+            full[prev.len()..].to_string()
+        } else {
+            full.clone()
+        };
+        prev = full;
+
+        if !delta.is_empty() {
+            let event = serde_json::json!({ "delta": delta }).to_string();
+            if write_sse(stream, &event).is_err() {
+                break;
+            }
+        }
+        if sent >= max_tokens {
+            break;
+        }
+    }
+
+    let done = serde_json::json!({
+        "done": true,
+        "tokens": tokens.len().saturating_sub(prompt_len),
+        "elapsed_ms": start.elapsed().as_millis(),
+        "model": state.model_name,
+        "text": decode_ids(state, &tokens),
+    })
+    .to_string();
+    let _ = write_sse(stream, &done);
+    let _ = stream.write_all(b"0\r\n\r\n");
+    let _ = stream.flush();
+    Ok(())
+}
+
+fn write_sse(stream: &mut TcpStream, json: &str) -> Result<()> {
+    let frame = format!("data: {json}\n\n");
+    stream.write_all(format!("{:x}\r\n", frame.len()).as_bytes())?;
+    stream.write_all(frame.as_bytes())?;
+    stream.write_all(b"\r\n")?;
+    stream.flush()?;
+    Ok(())
+}
+
+// ---- responses ----
+
+fn models_json(state: &ServerState) -> String {
+    let path = std::path::Path::new("models.json");
+    if let Ok(text) = std::fs::read_to_string(path) {
+        if serde_json::from_str::<serde_json::Value>(&text).is_ok() {
+            return text;
+        }
+    }
+    serde_json::json!({
+        "current": state.model_name,
+        "models": [{
+            "id": state.model_name,
+            "parameters": state.parameter_count,
+            "context_length": state.model.config.context_length,
+            "tokenizer": state.tokenizer_name,
+            "status": "live",
+        }]
+    })
+    .to_string()
 }
 
 fn serve_html() -> Vec<u8> {
@@ -173,6 +381,26 @@ fn serve_font(bytes: &[u8]) -> Vec<u8> {
 fn json_response(body: &str) -> Vec<u8> {
     format!(
         "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        body.len(),
+        body
+    )
+    .into_bytes()
+}
+
+fn bad_request(msg: &str) -> Vec<u8> {
+    let body = serde_json::json!({ "error": msg }).to_string();
+    format!(
+        "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        body.len(),
+        body
+    )
+    .into_bytes()
+}
+
+fn server_error(msg: &str) -> Vec<u8> {
+    let body = serde_json::json!({ "error": msg }).to_string();
+    format!(
+        "HTTP/1.1 500 Internal Server Error\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
         body.len(),
         body
     )

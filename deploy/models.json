@@ -1,0 +1,25 @@
+{
+  "current": "Jeff-LLM-001",
+  "models": [
+    {
+      "id": "Jeff-LLM-001",
+      "status": "live",
+      "parameters": 5839360,
+      "context_length": 256,
+      "tokenizer": "bpe-4096",
+      "training_tokens": 3072000,
+      "val_bpb": null,
+      "notes": "Initial reproducible baseline"
+    },
+    {
+      "id": "Jeff-LLM-002-50M",
+      "status": "candidate",
+      "parameters": 5839360,
+      "context_length": 256,
+      "tokenizer": "bpe-4096",
+      "training_tokens": 51200000,
+      "val_bpb": 1.9077,
+      "notes": "Best local full-corpus candidate; not promoted"
+    }
+  ]
+}
