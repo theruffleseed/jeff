@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Sign in · Jeff</title>
 <style>
   @font-face { font-family: "OpenMono"; src: url("/fonts/OpenMono-Regular.woff2") format("woff2"); font-weight: 400; font-display: swap; }
@@ -14,46 +14,126 @@
     --pistachio:#93c572; --pistachio-mid:#7fae5a; --pistachio-dark:#56812f; --pistachio-soft:#eef6e5;
   }
   * { margin:0; padding:0; box-sizing:border-box; }
+
+  html, body { height:100%; }
   body {
     font-family:"OpenMono", ui-monospace, monospace;
-    background:var(--white); color:var(--text);
-    min-height:100vh; display:flex; align-items:center; justify-content:center;
-    font-size:13px; line-height:1.55; -webkit-font-smoothing:antialiased; padding:24px;
+    background:#07090c; color:var(--text);
+    font-size:13px; line-height:1.55;
+    -webkit-font-smoothing:antialiased;
+    overflow:hidden;
+  }
+
+  /* ---------- Background: ASCII "edge orbit" ---------- */
+  .bg {
+    position:fixed; inset:0; z-index:0;
+    background:
+      radial-gradient(1200px 700px at 50% 55%, #10202b 0%, #07090c 65%, #05070a 100%);
+    overflow:hidden;
+  }
+  .bg iframe {
+    position:absolute; inset:0;
+    width:100%; height:100%;
+    border:0; display:block;
+    /* The artwork is dark; keep the login card readable. */
+    filter: saturate(0.9) brightness(0.85);
+  }
+  /* If the artwork fails or is blocked, this remains visible. */
+  .bg-fallback {
+    position:absolute; inset:0;
+    background-image:
+      radial-gradient(circle at 20% 30%, rgba(147,197,114,.20), transparent 45%),
+      radial-gradient(circle at 78% 68%, rgba(147,197,114,.13), transparent 50%),
+      radial-gradient(circle at 55% 15%, rgba(120,170,200,.10), transparent 45%);
+    pointer-events:none;
+  }
+  .bg-veil {
+    position:absolute; inset:0;
+    background:linear-gradient(180deg, rgba(5,8,11,.55) 0%, rgba(5,8,11,.30) 45%, rgba(5,8,11,.65) 100%);
+    pointer-events:none;
+  }
+
+  /* ---------- Card ---------- */
+  .wrap {
+    position:relative; z-index:1;
+    min-height:100%;
+    display:flex; align-items:center; justify-content:center;
+    padding:24px;
   }
   .card {
-    width:100%; max-width:360px;
-    border:1px solid var(--line); border-radius:20px;
-    padding:32px 28px; background:var(--white);
+    width:100%; max-width:368px;
+    padding:34px 30px 28px;
+    border-radius:22px;
+    background:rgba(255,255,255,.72);
+    border:1px solid rgba(255,255,255,.55);
+    box-shadow:
+      0 24px 70px rgba(0,0,0,.45),
+      inset 0 1px 0 rgba(255,255,255,.65);
+    backdrop-filter: blur(22px) saturate(150%);
+    -webkit-backdrop-filter: blur(22px) saturate(150%);
   }
-  .brand h1 { font-size:20px; font-weight:600; letter-spacing:-0.02em; color:var(--pistachio-dark); }
-  .brand p { font-size:11px; color:var(--muted); margin-top:4px; margin-bottom:24px; }
 
-  label { display:block; font-size:11px; color:var(--muted); margin-bottom:6px; }
+  .brand h1 { font-size:22px; font-weight:600; letter-spacing:-0.02em; color:var(--pistachio-dark); }
+  .brand p { font-size:11px; color:#5f6a5b; margin-top:4px; margin-bottom:26px; }
+
+  label { display:block; font-size:11px; color:#5f6a5b; margin-bottom:6px; }
   .field { margin-bottom:14px; }
   input {
     width:100%; padding:12px 16px; border-radius:999px;
-    border:1px solid var(--pill-border); background:var(--white);
+    border:1px solid rgba(43,47,42,.16);
+    background:rgba(255,255,255,.85);
     color:var(--text); font-family:inherit; font-size:13px; outline:none;
-    transition:border-color .15s, box-shadow .15s;
+    transition:border-color .15s, box-shadow .15s, background .15s;
   }
-  input:focus { border-color:var(--pistachio); box-shadow:0 0 0 3px var(--pistachio-soft); }
+  input::placeholder { color:#9aa196; }
+  input:focus {
+    border-color:var(--pistachio);
+    background:#fff;
+    box-shadow:0 0 0 3px rgba(147,197,114,.30);
+  }
   button {
-    width:100%; margin-top:8px; padding:13px 20px; border-radius:999px;
+    width:100%; margin-top:10px; padding:13px 20px; border-radius:999px;
     border:1px solid var(--pistachio); background:var(--pistachio);
     color:#fff; font-family:inherit; font-size:13px; font-weight:600;
-    cursor:pointer; transition:background .15s;
+    cursor:pointer; transition:background .15s, transform .15s;
   }
   button:hover { background:var(--pistachio-mid); border-color:var(--pistachio-mid); }
-  button:disabled { background:var(--pill); border-color:var(--pill-border); color:var(--muted); cursor:not-allowed; }
+  button:active { transform:translateY(1px); }
+  button:disabled { background:#cdd4c7; border-color:#cdd4c7; color:#fff; cursor:not-allowed; }
+
   .error {
     display:none; margin-top:14px; padding:9px 14px; border-radius:12px;
-    background:#fdf2f2; border:1px solid #f3d6d6; color:#a04545; font-size:11px;
+    background:rgba(253,242,242,.92); border:1px solid #f3d6d6;
+    color:#a04545; font-size:11px;
   }
   .error.show { display:block; }
-  .foot { margin-top:20px; font-size:10px; color:var(--muted); text-align:center; }
+  .foot { margin-top:20px; font-size:10px; color:#6b7568; text-align:center; }
+
+  @media (max-width:420px) {
+    .wrap { padding:16px; }
+    .card { padding:28px 22px 22px; border-radius:18px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .bg iframe { display:none; }
+  }
 </style>
 </head>
 <body>
+
+<div class="bg" aria-hidden="true">
+  <div class="bg-fallback"></div>
+  <iframe
+    id="art"
+    src="https://ascii.rest/edge-orbit/"
+    title="edge orbit — ASCII art background"
+    loading="lazy"
+    tabindex="-1"
+    scrolling="no"
+    sandbox="allow-scripts allow-same-origin"></iframe>
+  <div class="bg-veil"></div>
+</div>
+
+<div class="wrap">
   <div class="card">
     <div class="brand">
       <h1>JEFF</h1>
@@ -70,11 +150,12 @@
         <input id="password" name="password" type="password" autocomplete="current-password" required>
       </div>
       <button type="submit" id="submit">Sign in</button>
-      <div class="error" id="error"></div>
+      <div class="error" id="error" role="alert"></div>
     </form>
 
     <div class="foot">Research baseline · authorized access only</div>
   </div>
+</div>
 
 <script>
 const form = document.getElementById('form');
