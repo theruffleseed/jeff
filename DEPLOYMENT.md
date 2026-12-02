@@ -44,9 +44,12 @@ sudo cat /root/jeff_web_password
 
 | Endpoint | Method | Description |
 |---|---|---|
-| `/` | GET | Browser chat interface |
+| `/` | GET | Browser app (chat + compare) |
 | `/api/status` | GET | Model name, parameters, context, tokenizer, status |
-| `/api/generate` | POST | Generate text from a prompt |
+| `/api/models` | GET | Model registry (reads `models.json` if present) |
+| `/api/generate` | POST | Generate text (non-streaming) |
+| `/api/generate_stream` | POST | Generate text as Server-Sent Events |
+| `/fonts/*.woff2` | GET | Embedded OpenMono web fonts |
 
 ### Generate request
 
@@ -76,6 +79,30 @@ sudo cat /root/jeff_web_password
 2. Export to safetensors: `python scripts/parity_check.py --checkpoint <path> --tokenizer <path> --output-dir artifacts/release`
 3. Upload: `scp artifacts/release/* jeff-vps:/home/jeff/app/`
 4. Restart: `ssh jeff-vps 'sudo systemctl restart jeff'`
+
+## Model registry
+
+`scripts/registry.py` builds `deploy/models.json` from real `runs/*/summary.json`
+and `runs/*/eval.json` files. It only emits measured values; missing metrics are
+`null`, never guessed.
+
+```bash
+python scripts/registry.py --current <run-id>
+scp deploy/models.json jeff-vps:/home/jeff/app/models.json
+```
+
+The app shows this registry in the sidebar (validation bits/byte per run).
+
+## Streaming
+
+`/api/generate_stream` uses Server-Sent Events with chunked transfer encoding.
+nginx must disable buffering, which `deploy/nginx-jeff.conf` already does:
+
+```nginx
+proxy_buffering off;
+proxy_cache off;
+chunked_transfer_encoding on;
+```
 
 ## Security notes
 

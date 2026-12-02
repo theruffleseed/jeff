@@ -80,9 +80,35 @@ Small run:
 /home/ruffl/jeff-venv/bin/python scripts/train_smoke.py \
   --model baseline \
   --data-dir data/wikitext103/bpe \
+  --tokenizer artifacts/tokenizer/bpe/tokenizer.json \
   --output-dir runs/my_experiment \
   --max-steps 1000 \
   --grad-accum-steps 4
+```
+
+Passing `--tokenizer` enables validation bits/byte and selects the best
+checkpoint by that metric. Without it, checkpoint selection falls back to
+validation loss.
+
+Full-corpus preparation (streaming, bounded memory):
+
+```bash
+PYTHONPATH=src /home/ruffl/jeff-venv/bin/python scripts/prepare_corpus.py \
+  --output-dir data/wikitext103_full \
+  --tokenizer-dir artifacts/tokenizer/bpe_full \
+  --vocab-size 4096
+```
+
+Then train on the full corpus:
+
+```bash
+/home/ruffl/jeff-venv/bin/python scripts/train_smoke.py \
+  --model baseline \
+  --data-dir data/wikitext103_full \
+  --tokenizer artifacts/tokenizer/bpe_full/tokenizer.json \
+  --output-dir runs/baseline_full \
+  --max-steps 20000 \
+  --grad-accum-steps 16
 ```
 
 Longer run:
