@@ -9,41 +9,225 @@
 <body>
 <main class="wrap">
   <header class="brand">
-    <img class="logo" src="./jeff.png" alt="jeff" width="700" height="200">
+    <a class="brand-link" href="./" aria-label="Jeff Compute Network home">
+      <img class="logo" src="./jeff.png" alt="jeff" width="700" height="200">
+    </a>
     <span class="status" id="status" role="status" aria-live="polite">
       <span class="glyph" aria-hidden="true"><i></i><i></i><i></i></span>
       <span id="status-text">connecting…</span>
     </span>
+    <nav class="nav" id="nav" hidden aria-label="Main">
+      <a href="#dashboard" data-nav="dashboard">Dashboard</a>
+      <a href="#leaderboard" data-nav="leaderboard">Leaderboard</a>
+      <a href="#admin" data-nav="admin" id="nav-admin" hidden>Admin</a>
+    </nav>
+    <div class="account" id="account" hidden>
+      <span id="account-name"></span>
+      <button class="link" id="logout" type="button">sign out</button>
+    </div>
   </header>
 
-  <section class="hero">
-    <p class="eyebrow">Jeff Compute Network</p>
-    <h1>Donate spare compute to independent language model research.</h1>
-    <p class="lede">
-      Approved contributors run signed, bounded research jobs. Recognition only.
-      No payments, tokens, or cryptocurrency.
-    </p>
-    <div class="chips" aria-label="Supported compute">
-      <span>CPU</span>
-      <span>NVIDIA GPU</span>
-      <span>Windows</span>
-      <span>Linux</span>
+  <div class="notice" id="notice" role="status" aria-live="polite" hidden></div>
+
+  <!-- Logged out -->
+  <section class="view" id="view-login">
+    <div class="hero">
+      <p class="eyebrow">Jeff Compute Network</p>
+      <h1>Donate spare compute to independent language model research.</h1>
+      <p class="lede">
+        Approved contributors run signed, bounded research jobs. Recognition only.
+        No payments, tokens, or cryptocurrency.
+      </p>
+      <div class="chips" aria-label="Supported compute">
+        <span>CPU</span>
+        <span>NVIDIA GPU</span>
+        <span>Windows</span>
+        <span>Linux</span>
+      </div>
     </div>
+
+    <form class="card form" id="login-form" autocomplete="on">
+      <h2>Sign in</h2>
+      <p>Accounts are created by the administrator. There is no public registration.</p>
+      <label class="field">
+        <span>Username</span>
+        <input id="login-username" name="username" autocomplete="username" required>
+      </label>
+      <label class="field">
+        <span>Password</span>
+        <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+      </label>
+      <button class="button" type="submit">Sign in</button>
+    </form>
+
+    <section class="card">
+      <h2>Pilot build</h2>
+      <ul>
+        <li>Applications and accounts are reviewed manually.</li>
+        <li>Workers connect outbound only.</li>
+        <li>Jobs are signed, allowlisted, and resource-capped.</li>
+        <li>Verified compute hours decide Seeder, Computer, and Researcher.</li>
+      </ul>
+    </section>
   </section>
 
-  <section class="card">
-    <h2>Pilot build</h2>
-    <p>
-      The coordinator, worker protocol, and contribution accounting are being
-      built in stages. This page will become the contributor dashboard,
-      application status, and leaderboard.
-    </p>
-    <ul>
-      <li>Applications are reviewed manually.</li>
-      <li>Workers connect outbound only.</li>
-      <li>Jobs are signed, allowlisted, and resource-capped.</li>
-      <li>Verified compute hours decide Seeder, Computer, and Researcher.</li>
-    </ul>
+  <!-- Pending / application -->
+  <section class="view" id="view-application" hidden>
+    <div class="hero compact">
+      <p class="eyebrow">Application</p>
+      <h1 id="application-title">One more step.</h1>
+      <p class="lede" id="application-status"></p>
+    </div>
+    <form class="card form" id="application-form">
+      <h2>Tell us about your machine</h2>
+      <label class="field">
+        <span>Message</span>
+        <textarea id="application-message" rows="5" maxlength="2000"
+          placeholder="Operating system, CPU/GPU, and roughly how much time you can spare."></textarea>
+      </label>
+      <button class="button" type="submit" id="application-submit">Submit application</button>
+    </form>
+  </section>
+
+  <!-- Dashboard -->
+  <section class="view" id="view-dashboard" hidden>
+    <div class="hero compact">
+      <p class="eyebrow">Contributor</p>
+      <h1 id="greeting">Dashboard</h1>
+      <p class="lede">Verified compute only. Idle, failed, or rejected work is never counted.</p>
+    </div>
+
+    <section class="card rank-card">
+      <div class="rank-head">
+        <div>
+          <p class="eyebrow">Rank</p>
+          <h2 id="rank-name">Seeder</h2>
+        </div>
+        <div class="stat-row">
+          <div class="stat"><b id="verified-hours">0.0</b><span>verified hours</span></div>
+          <div class="stat"><b id="contributions">0</b><span>contributions</span></div>
+          <div class="stat"><b id="workers-online">0</b><span>workers online</span></div>
+        </div>
+      </div>
+      <div class="progress" role="progressbar" aria-label="Progress to next rank"
+        aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="rank-progress">
+        <span id="rank-bar"></span>
+      </div>
+      <p class="muted" id="rank-next"></p>
+    </section>
+
+    <section class="card">
+      <h2>Your workers</h2>
+      <p class="muted">Pair a Windows or Linux machine with a one-time code. The worker connects outbound only.</p>
+      <div id="workers-list" class="list" aria-live="polite"></div>
+      <form class="inline-form" id="pair-form">
+        <label class="field grow">
+          <span>New worker name</span>
+          <input id="pair-name" maxlength="64" placeholder="e.g. office-pc" required>
+        </label>
+        <button class="button" type="submit">Create pairing code</button>
+      </form>
+      <div class="pair-result" id="pair-result" hidden></div>
+    </section>
+
+    <section class="card">
+      <h2>Recent contributions</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">Job</th><th scope="col">Verified hours</th><th scope="col">When</th></tr></thead>
+          <tbody id="recent-body"><tr><td colspan="3" class="muted">No verified work yet.</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+  </section>
+
+  <!-- Leaderboard -->
+  <section class="view" id="view-leaderboard" hidden>
+    <div class="hero compact">
+      <p class="eyebrow">Recognition</p>
+      <h1>Leaderboard</h1>
+      <p class="lede">Ranked by verified compute. Recognition only.</p>
+    </div>
+    <section class="card">
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">#</th><th scope="col">Contributor</th><th scope="col">Rank</th><th scope="col">Hours</th><th scope="col">Contributions</th></tr></thead>
+          <tbody id="leaderboard-body"><tr><td colspan="5" class="muted">Loading…</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+  </section>
+
+  <!-- Admin -->
+  <section class="view" id="view-admin" hidden>
+    <div class="hero compact">
+      <p class="eyebrow">Administrator</p>
+      <h1>Console</h1>
+      <p class="lede">Every action here is written to the audit log.</p>
+    </div>
+
+    <section class="card">
+      <h2>Applications</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">User</th><th scope="col">Status</th><th scope="col">Message</th><th scope="col">When</th><th scope="col">Actions</th></tr></thead>
+          <tbody id="admin-applications"><tr><td colspan="5" class="muted">Loading…</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Users</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">User</th><th scope="col">Role</th><th scope="col">Status</th><th scope="col">Created</th><th scope="col">Actions</th></tr></thead>
+          <tbody id="admin-users"><tr><td colspan="5" class="muted">Loading…</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Workers</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">Worker</th><th scope="col">Owner</th><th scope="col">Platform</th><th scope="col">Status</th><th scope="col">Last seen</th><th scope="col">Actions</th></tr></thead>
+          <tbody id="admin-workers"><tr><td colspan="6" class="muted">Loading…</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Jobs</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">Job</th><th scope="col">Type</th><th scope="col">State</th><th scope="col">Created</th><th scope="col">Actions</th></tr></thead>
+          <tbody id="admin-jobs"><tr><td colspan="5" class="muted">Loading…</td></tr></tbody>
+        </table>
+      </div>
+      <form class="inline-form wrap-form" id="job-form">
+        <label class="field">
+          <span>Type</span>
+          <select id="job-type">
+            <option value="benchmark.v1">benchmark.v1</option>
+          </select>
+        </label>
+        <label class="field"><span>Duration (s)</span><input id="job-duration" type="number" min="1" max="60" value="5"></label>
+        <label class="field"><span>Threads</span><input id="job-threads" type="number" min="1" max="8" value="2"></label>
+        <label class="field"><span>CPU cap</span><input id="job-cpu" type="number" min="1" max="64" value="2"></label>
+        <label class="field"><span>RAM MB</span><input id="job-ram" type="number" min="128" value="1024"></label>
+        <button class="button" type="submit">Queue job</button>
+      </form>
+    </section>
+
+    <section class="card">
+      <h2>Audit log</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">When</th><th scope="col">Actor</th><th scope="col">Action</th><th scope="col">Target</th></tr></thead>
+          <tbody id="admin-audit"><tr><td colspan="4" class="muted">Loading…</td></tr></tbody>
+        </table>
+      </div>
+    </section>
   </section>
 
   <footer>

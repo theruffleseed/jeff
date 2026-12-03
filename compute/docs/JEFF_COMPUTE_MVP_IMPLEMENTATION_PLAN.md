@@ -15,10 +15,10 @@ Version 1.0 (pilot). Work stays inside `theruffleseed/jeff` under `compute/`.
 
 | Prerequisite | Status |
 |---|---|
-| V3 training complete | Pending |
-| V3 audit and artifact freeze | Pending |
+| V3 training complete | Complete (2026-12-03) |
+| V3 audit and artifact freeze | Complete (2026-12-03) |
 | Owner approval of the lean architecture | Approved |
-| VPS capacity confirmed after training | Pending |
+| VPS capacity confirmed after training | Complete (2026-12-03) |
 | SQLite available | Present on Ubuntu; confirm version |
 | Rust toolchain on build machine | Present in WSL |
 | `jeff.png` and OpenMono fonts | Present |
@@ -43,6 +43,9 @@ Tasks:
 8. Assess VPS capacity after training.
 
 Acceptance: V3 loads in both runtimes; hashes recorded; comparison uses one harness; no prior artifact changed.
+
+Status: complete. V3 is frozen at `artifacts/release_v3/`; results and capacity are
+in `V3_AUDIT.md`, `V1_V2_V3_COMPARISON.md`, and `VPS_CAPACITY_ASSESSMENT.md`.
 
 ## 4. Phase 1 — Specifications
 
@@ -194,6 +197,12 @@ Implementation:
 - Accessible labels, focus states, keyboard navigation.
 - Mobile layout at 375 px and landscape.
 - No third-party scripts.
+
+Status: contributor login, application/approval status, dashboard, worker
+pairing and revocation, leaderboard, and the admin console are implemented in
+`compute/web/`. The worker download page and resource-settings page wait on
+worker packaging. Pending accounts can sign in to submit an application but
+cannot reach the dashboard or pairing APIs until approved.
 
 Acceptance: Playwright flows pass for contributor and admin journeys; accessibility checks pass; no horizontal scroll on mobile.
 

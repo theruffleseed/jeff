@@ -113,8 +113,20 @@ fn require_user(req: &Request, state: &AppState) -> Result<SessionUser, Response
     session(req, state).ok_or_else(|| Response::error(401, "unauthorized", "Login required"))
 }
 
-fn require_admin(req: &Request, state: &AppState) -> Result<SessionUser, Response> {
+fn require_approved(req: &Request, state: &AppState) -> Result<SessionUser, Response> {
     let user = require_user(req, state)?;
+    if user.status != "approved" {
+        return Err(Response::error(
+            403,
+            "pending_approval",
+            "Account is awaiting approval",
+        ));
+    }
+    Ok(user)
+}
+
+fn require_admin(req: &Request, state: &AppState) -> Result<SessionUser, Response> {
+    let user = require_approved(req, state)?;
     if user.role != "admin" {
         return Err(Response::error(
             403,
@@ -238,7 +250,7 @@ fn login(req: &Request, state: &AppState) -> Response {
         );
         return Response::error(401, "invalid_credentials", "Invalid username or password");
     }
-    if user.status != "approved" {
+    if user.status == "suspended" {
         audit(
             state,
             Some(&user.id),
@@ -248,7 +260,7 @@ fn login(req: &Request, state: &AppState) -> Response {
             json!({"status": user.status}),
             req,
         );
-        return Response::error(403, "pending_approval", "Account is not approved");
+        return Response::error(403, "account_suspended", "Account is suspended");
     }
 
     let token = auth::random_token_hex();
@@ -270,7 +282,12 @@ fn login(req: &Request, state: &AppState) -> Response {
     );
 
     Response::ok_json(json!({
-        "user": {"id": user.id, "username": user.username, "role": user.role}
+        "user": {
+            "id": user.id,
+            "username": user.username,
+            "role": user.role,
+            "status": user.status,
+        }
     }))
     .with_cookie(auth::session_cookie(
         &token,
@@ -372,7 +389,7 @@ fn rank_progress(rank: Rank, verified_seconds: i64) -> f64 {
 }
 
 fn dashboard(req: &Request, state: &AppState) -> Response {
-    let user = match require_user(req, state) {
+    let user = match require_approved(req, state) {
         Ok(user) => user,
         Err(response) => return response,
     };
@@ -398,7 +415,7 @@ fn dashboard(req: &Request, state: &AppState) -> Response {
 }
 
 fn leaderboard(req: &Request, state: &AppState) -> Response {
-    if let Err(response) = require_user(req, state) {
+    if let Err(response) = require_approved(req, state) {
         return response;
     }
     match state.db.leaderboard() {
@@ -422,7 +439,7 @@ fn leaderboard(req: &Request, state: &AppState) -> Response {
 }
 
 fn list_my_workers(req: &Request, state: &AppState) -> Response {
-    let user = match require_user(req, state) {
+    let user = match require_approved(req, state) {
         Ok(user) => user,
         Err(response) => return response,
     };
@@ -438,7 +455,7 @@ struct PairingBody {
 }
 
 fn create_pairing_code(req: &Request, state: &AppState) -> Response {
-    let user = match require_user(req, state) {
+    let user = match require_approved(req, state) {
         Ok(user) => user,
         Err(response) => return response,
     };
@@ -476,7 +493,7 @@ fn create_pairing_code(req: &Request, state: &AppState) -> Response {
 }
 
 fn revoke_my_worker(req: &Request, state: &AppState, worker_id: &str) -> Response {
-    let user = match require_user(req, state) {
+    let user = match require_approved(req, state) {
         Ok(user) => user,
         Err(response) => return response,
     };
@@ -1243,45 +1260,21 @@ mod tests {
                 r#"{"username":"ada","password":"ada-password-123"}"#,
             ),
         );
-        assert_eq!(pending_login.status, 403);
+        assert_eq!(pending_login.status, 200);
+        let ada_pending_token = token_from(&pending_login);
 
-        let ada_id = state
-            .db
-            .list_users()
-            .unwrap()
-            .into_iter()
-            .find(|user| user.username == "ada")
-            .unwrap()
-            .id;
-        let approve = call(
+        let pending_dashboard = call(
             &state,
-            request(
-                "POST",
-                &format!("/api/admin/users/{ada_id}/approve"),
-                Some(&admin_token),
-                "",
-            ),
+            request("GET", "/api/dashboard", Some(&ada_pending_token), ""),
         );
-        assert_eq!(approve.status, 200);
-
-        let ada_login = call(
-            &state,
-            request(
-                "POST",
-                "/api/login",
-                None,
-                r#"{"username":"ada","password":"ada-password-123"}"#,
-            ),
-        );
-        assert_eq!(ada_login.status, 200);
-        let ada_token = token_from(&ada_login);
+        assert_eq!(pending_dashboard.status, 403);
 
         let application = call(
             &state,
             request(
                 "POST",
                 "/api/application",
-                Some(&ada_token),
+                Some(&ada_pending_token),
                 r#"{"message":"I have a spare Linux desktop."}"#,
             ),
         );
@@ -1312,6 +1305,31 @@ mod tests {
             ),
         );
         assert_eq!(review.status, 200);
+
+        let ada_login = call(
+            &state,
+            request(
+                "POST",
+                "/api/login",
+                None,
+                r#"{"username":"ada","password":"ada-password-123"}"#,
+            ),
+        );
+        assert_eq!(ada_login.status, 200);
+        let ada_token = token_from(&ada_login);
+
+        let approved_me = call(
+            &state,
+            request("GET", "/api/me", Some(&ada_pending_token), ""),
+        );
+        assert_eq!(approved_me.status, 200);
+        assert_eq!(body_json(&approved_me)["user"]["status"], "approved");
+
+        let approved_dashboard = call(
+            &state,
+            request("GET", "/api/dashboard", Some(&ada_pending_token), ""),
+        );
+        assert_eq!(approved_dashboard.status, 200);
 
         let pairing = call(
             &state,

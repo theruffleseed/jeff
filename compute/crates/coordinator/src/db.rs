@@ -44,6 +44,7 @@ pub struct SessionUser {
     pub id: String,
     pub username: String,
     pub role: String,
+    pub status: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -302,15 +303,17 @@ impl Db {
     pub fn session_user(&self, token_hash: &str, now: i64) -> Result<Option<SessionUser>> {
         let conn = self.conn.lock().expect("database mutex poisoned");
         conn.query_row(
-            "SELECT u.id, u.username, u.role
+            "SELECT u.id, u.username, u.role, u.status
              FROM sessions s JOIN users u ON u.id = s.user_id
-             WHERE s.token_hash = ?1 AND s.expires_at > ?2 AND u.status = 'approved'",
+             WHERE s.token_hash = ?1 AND s.expires_at > ?2
+               AND u.status IN ('pending', 'approved')",
             params![token_hash, now],
             |row| {
                 Ok(SessionUser {
                     id: row.get(0)?,
                     username: row.get(1)?,
                     role: row.get(2)?,
+                    status: row.get(3)?,
                 })
             },
         )

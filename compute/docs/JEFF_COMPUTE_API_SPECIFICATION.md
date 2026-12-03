@@ -73,7 +73,10 @@ Public registration is disabled for the pilot. `GET /apply` is reachable only af
 
 ## 4. Contributor endpoints
 
-All require a website session.
+All require a website session. Pending accounts may call `/api/me` and
+`/api/application` so they can submit and track an application. Dashboard,
+workers, pairing, and leaderboard require an approved account and return `403
+pending_approval` otherwise. Suspended accounts cannot log in.
 
 | Method | Path | Purpose |
 |---|---|---|
