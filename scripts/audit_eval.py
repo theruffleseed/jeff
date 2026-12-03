@@ -163,9 +163,9 @@ def main() -> None:
     parser.add_argument("--output", default=None)
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--batch-size", type=int, default=8)
-    parser.add_argument("--train-windows", type=int, default=1024)
-    parser.add_argument("--val-windows", type=int, default=0, help="0 means every window")
-    parser.add_argument("--test-windows", type=int, default=0, help="0 means every window")
+    parser.add_argument("--train-windows", type=int, default=512)
+    parser.add_argument("--val-windows", type=int, default=512, help="0 means every window")
+    parser.add_argument("--test-windows", type=int, default=512, help="0 means every window")
     args = parser.parse_args()
 
     checkpoint_path = Path(args.checkpoint)

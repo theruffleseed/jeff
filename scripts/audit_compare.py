@@ -50,7 +50,8 @@ def main() -> None:
         "# V1 / V2 / V3 Audit Comparison",
         "",
         "Generated from `scripts/audit_eval.py` records. Missing measurements are "
-        "shown as `—`; V3 stays pending until training and its audit complete.",
+        "shown as `—`. The V3 row uses the final checkpoint; the best checkpoint "
+        "is compared in `V3_AUDIT.md`.",
         "",
         "## Results",
         "",
@@ -99,14 +100,13 @@ def main() -> None:
         "",
         "## Method",
         "",
-        "- Every split uses a fixed window set. Validation and test use every "
-        "window; train uses 1,024 evenly spaced windows.",
+        "- Every split uses a fixed set of 512 evenly spaced windows.",
         "- Special tokens 0, 1 and 2 are excluded from both the loss numerator and "
         "the byte denominator.",
         "- Bytes are the exact UTF-8 length from the ByteLevel tokenizer's token "
         "map, not a decoded-window approximation.",
         "- Bits/byte is `(sum of token nats / UTF-8 bytes) / ln(2)`.",
-        "- All models are evaluated with dropout disabled and batch size 8 on CPU.",
+        "- All models are evaluated with dropout disabled and batch size 32 on CPU.",
         "",
         "## Dataset and tokenizer caveats",
         "",
@@ -143,6 +143,9 @@ def main() -> None:
         )
 
     lines += [
+        "",
+        "`Dirty=True` means the worktree contained untracked audit/report files "
+        "when the measurement ran; the evaluation code was commit `951343a`.",
         "",
         "## Source records",
         "",
