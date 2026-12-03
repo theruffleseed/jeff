@@ -2,7 +2,9 @@
 
 Permissioned volunteer computing for approved contributors. This directory is the pilot implementation, kept separate from the model training and inference code.
 
-**Status:** Phase 1 specifications complete. Phase 2 scaffold complete. Phase 3 coordinator core complete. Phase 4 worker complete for the first workload: pairing, hardware probe, signed polling, benchmark execution, result upload, and verification. A closed coordinator is deployed at `https://jeff.angy.mom/compute/`; no owner account exists and registration is disabled. Contributor login, application review, dashboard, worker pairing, leaderboard, the admin console, and the `eval.v1` executor are implemented. Worker artifact download, worker packaging, and pilot hardening remain. V3 training is complete and the V3 audit is frozen; promotion is pending owner approval.
+**Status:** Phase 1 specifications complete. Phase 2 scaffold complete. Phase 3 coordinator core complete. Phase 4 worker complete for the first workload: pairing, hardware probe, signed polling, benchmark execution, result upload, and verification. A closed coordinator is deployed at `https://jeff.angy.mom/compute/`; no owner account exists and registration is disabled. Contributor login, application review, dashboard, worker pairing, leaderboard, the admin console, and the `eval.v1` executor are implemented. The coordinator and web UI are deployed to the VPS; worker execution is still dark pending the security review. Worker packaging and pilot hardening remain. V3 training is complete, the audit is frozen, and Jeff-LLM-003 is live.
+
+See `docs/JEFF_COMPUTE_PILOT_SECURITY_REVIEW.md` for the pilot gate.
 
 ## Closed deployment
 

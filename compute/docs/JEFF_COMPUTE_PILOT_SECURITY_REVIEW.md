@@ -1,0 +1,124 @@
+# Jeff Compute Network - Pilot Security Review
+
+Draft for owner sign-off. Version 1.0, 2026-12-03, commit `e48a5f6`.
+
+This review maps `JEFF_COMPUTE_SECURITY_MODEL.md` to what is actually built and
+deployed, then lists the blockers that must close before worker execution is
+enabled for real contributors.
+
+## 1. Scope and current exposure
+
+Deployed at `https://jeff.angy.mom/compute/`:
+
+- Closed coordinator (Rust, single process) on `127.0.0.1:8090`.
+- Static contributor/admin web UI.
+- SQLite database, daily backups.
+- Content-addressed artifact store for `eval.v1` inputs.
+- nginx TLS termination for `/compute`; the model app at `/` is unchanged.
+
+Not enabled:
+
+- No contributor accounts exist (`/api/me` returns 401).
+- Public registration is disabled (`/api/register` returns 404).
+- No owner account has been created yet.
+- No contributor has paired a worker against the live service.
+
+Worker execution is therefore still dark. This review is the document that must
+be signed before that changes.
+
+## 2. Controls verified as implemented
+
+| Control | Implementation | Evidence |
+|---|---|---|
+| Manual accounts only | No registration route; admin CLI/console create users | `POST /api/register` -> 404 |
+| Password hashing | Argon2id (m=64 MB, t=3, p=1) | `auth::hash_password`, `auth::tests::passwords_round_trip` |
+| Session tokens | 256-bit random; only SHA-256 stored; 30-day TTL | `auth::tests::tokens_are_random_and_sized` |
+| Session cookie | `HttpOnly; Secure; SameSite=Lax; Path=/compute` | `auth::session_cookie` test |
+| Pending/approved gating | Pending users reach only `/api/me` and `/api/application`; dashboard, workers, pairing, leaderboard return 403 | `routes::tests::end_to_end_pilot_flow` |
+| Login rate limit | 10 attempts/minute/IP | `login_limiter` |
+| Worker pairing | One-time code, 10-minute TTL, single use, stored hashed | `consume_pairing_code`, pairing test |
+| Worker request auth | Ed25519 over `METHOD\nPATH\nSHA256(body)\nTS\nnonce` | `worker_auth::tests::accepts_valid_signature` |
+| Replay protection | 300 s clock skew; nonce single-use for 10 minutes | `worker_auth::tests::rejects_tampering_and_stale_time`, `worker_nonce_seen` |
+| Immediate revocation | Revoked/suspended workers get 403 | `require_worker` |
+| Signed job manifests | Canonical JSON, SHA-256 hash, Ed25519 signature, key id, expiry | `manifest::tests::*` |
+| Worker manifest checks | Signature, version, expiry, job type, job id match | `process_job` |
+| Artifact integrity | Files named by SHA-256; worker re-hashes every download; hash in signed manifest | `fetch_artifact`, `worker_artifact` |
+| Result envelope | Worker validates `schema`, `split`, and `model_sha256` before upload | `run_eval` |
+| No shell | Executor invoked directly with fixed args, stdin null | `ProcessCommand` in `run_eval` |
+| Resource limits (partial) | Wall clock enforced (kill); disk cap checked before execution; CPU passed as `RAYON_NUM_THREADS` | `run_eval` |
+| Job sandbox | Per-job directory under the worker state root; artifacts copied in | `run_eval` |
+| Duplicate results | Unique attempt/result constraints; duplicate uploads recorded once | `submit_result` / `end_to_end_pilot_flow` |
+| Audit trail | Auth, admin, worker, job, and verification events with actor and target | `audit_logs`, admin console |
+| Security headers | `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, CSP | `http::write_response` |
+| Request limits | `Content-Length` cap, 10 s read/write timeouts | `http::handle_connection` |
+| Service hardening | Dedicated user; `NoNewPrivileges`, `PrivateTmp`, `ProtectSystem=strict`, `ProtectHome=read-only`, restricted namespaces/address families | `jeff-compute.service` |
+| Secrets | Coordinator key `0600`; database 700 under the service user; no secrets in the repo | deployment |
+| TLS | nginx TLS; workers outbound only | nginx + worker design |
+| Result comparability | Deterministic 512-window audit with exact byte accounting; reference fixtures committed | `V3_AUDIT.md`, `compute/fixtures/` |
+
+## 3. Open items and blockers
+
+Severity reflects risk to a closed 5-10 contributor pilot.
+
+### Blockers (recommend closing before enabling workers)
+
+1. **Hard RAM enforcement is missing.** The worker enforces wall clock and disk
+   only. A buggy or malicious executor can exhaust worker memory. *Severity:
+   high.* Fix: `setrlimit`/cgroup on Linux, Job Object on Windows.
+2. **Executors are not signature-verified.** The worker runs a sibling
+   `jeff-eval` binary with no bundle hash or signature. *Severity: high.* Fix:
+   sign the executor and verify its SHA-256/signature before launch.
+3. **No temporary-password flow.** The security model says admin-created
+   accounts use a one-time password and must change it at first login. There is
+   no change-password endpoint and no forced rotation. *Severity: medium.*
+4. **Rate limiting is login-only.** Pairing, poll, heartbeat, result upload,
+   and admin actions have no limits. *Severity: medium.* Fix: the table in the
+   security model.
+5. **Verification is manual.** An admin clicks Verify. There is no redundant
+   execution, tolerance check, or sampled re-run. *Severity: medium.* The
+   deterministic eval makes automated comparison feasible; wire it before
+   crediting anything that matters.
+
+### Non-blockers for a closed pilot, but documented
+
+6. Cancellation is delivered in heartbeats but the worker does not act on it
+   mid-job.
+7. No alerts or monitoring; operators must watch the admin console and logs.
+8. No worker auto-update or signed release channel.
+9. No explicit CSRF token; `SameSite=Lax` blocks cross-site POST cookie
+   sending, which covers the current forms.
+10. Windows worker binary is not built yet; macOS is out of scope.
+11. The artifact store is writable by the service user so sync can run; the
+    signed manifest still binds the exact hashes.
+12. Owner account not created.
+
+## 4. Residual risks accepted for the pilot
+
+These are inherent and accepted for a closed pilot, per the security model:
+
+- Volunteer hardware is not fully trusted; redundant execution reduces but does
+  not eliminate biased results.
+- Single-VPS deployment has no high availability.
+- SQLite has no row-level security; the coordinator is the only writer.
+- Manual account creation limits scale.
+- No email, so no self-service password recovery.
+
+## 5. Sign-off checklist
+
+| # | Item | Owner decision |
+|---|---|---|
+| 1 | Review this document and the threat model | |
+| 2 | Accept, or require fixes for, the five blockers in section 3 | |
+| 3 | Confirm the pilot is closed (no public registration, invited users only) | |
+| 4 | Confirm recognition-only (no payments/tokens/crypto) | |
+| 5 | Approve enabling worker execution for the pilot | |
+| 6 | Approve inviting named contributors | |
+
+Signature: ____________________  Date: ____________
+
+## 6. Recommendation
+
+Do not enable worker execution until blockers 1, 2, and 3 are closed, and
+blockers 4 and 5 have a documented decision (implement now, or accept the risk
+for a small closed pilot). Blockers 1 and 2 are the highest value and are the
+next engineering work items.
