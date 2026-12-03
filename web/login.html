@@ -4,7 +4,6 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Sign in · Jeff</title>
-<script type="module" src="https://ascii.rest/ascii.js"></script>
 <style>
   @font-face { font-family: "OpenMono"; src: url("/fonts/OpenMono-Regular.woff2") format("woff2"); font-weight: 400; font-display: swap; }
   @font-face { font-family: "OpenMono"; src: url("/fonts/OpenMono-SemiBold.woff2") format("woff2"); font-weight: 600; font-display: swap; }
@@ -22,38 +21,27 @@
     background:#05070a; color:var(--text);
     font-size:13px; line-height:1.55;
     -webkit-font-smoothing:antialiased;
-    overflow:hidden;
+    overflow-x:hidden;
+    overflow-y:auto;
   }
 
-  /* ---------- Background: just the ASCII animation ---------- */
+  /* ---------- Background: Asciify Swell field ---------- */
   .bg {
     position:fixed; inset:0; z-index:0;
     background:#05070a;
     overflow:hidden;
-    display:flex; align-items:center; justify-content:center;
-  }
-  /* The piece is a fixed 200x100 cell grid (wide). To fill tall/narrow
-     viewports we scale it with "cover" semantics, computed in JS.
-     Scaling about the center keeps it centered via the flex parent. */
-  .bg ascii-art {
-    display:block;
-    transform:scale(var(--art-scale, 1));
-    transform-origin:center center;
-    opacity:.95;
-    filter:saturate(.95) brightness(1.02);
-    will-change:transform;
   }
   .bg-fallback {
-    position:absolute; inset:0;
+    position:absolute; inset:0; z-index:-2;
     background:
-      radial-gradient(900px 600px at 25% 30%, rgba(147,197,114,.18), transparent 55%),
-      radial-gradient(1000px 700px at 75% 70%, rgba(90,150,190,.14), transparent 60%),
-      radial-gradient(700px 500px at 55% 10%, rgba(147,197,114,.08), transparent 55%);
+      radial-gradient(900px 600px at 25% 30%, rgba(143,211,199,.16), transparent 55%),
+      radial-gradient(1000px 700px at 75% 70%, rgba(90,150,190,.12), transparent 60%),
+      radial-gradient(700px 500px at 55% 10%, rgba(143,211,199,.08), transparent 55%);
     pointer-events:none;
   }
   .bg-veil {
-    position:absolute; inset:0;
-    background:linear-gradient(180deg, rgba(3,5,8,.32) 0%, rgba(3,5,8,.10) 45%, rgba(3,5,8,.45) 100%);
+    position:absolute; inset:0; z-index:1;
+    background:linear-gradient(180deg, rgba(3,5,8,.18) 0%, rgba(3,5,8,.04) 45%, rgba(3,5,8,.30) 100%);
     pointer-events:none;
   }
 
@@ -63,10 +51,13 @@
     min-height:100%;
     display:flex; align-items:center; justify-content:center;
     padding:24px;
+    /* Let the lantern hover reach the field around the card. */
+    pointer-events:none;
   }
 
   .card {
     position:relative;
+    pointer-events:auto;
     width:100%; max-width:368px;
     padding:34px 30px 28px;
     border-radius:24px;
@@ -111,10 +102,11 @@
     background:linear-gradient(160deg, rgba(255,255,255,.14) 0%, rgba(255,255,255,.02) 38%, rgba(255,255,255,0) 60%);
   }
 
-  .brand h1 {
-    font-size:34px; line-height:1; font-weight:600; letter-spacing:-0.045em;
-    color:#ffffff;
-    text-shadow:0 2px 14px rgba(0,0,0,.6);
+  .brand .logo-img {
+    display:block; height:46px; width:auto; max-width:100%;
+    filter:invert(1);
+    mix-blend-mode:normal;
+    opacity:.96;
   }
   .brand p {
     font-size:11px; color:rgba(255,255,255,.62);
@@ -135,7 +127,7 @@
     width:100%; padding:12px 16px; border-radius:999px;
     border:1px solid rgba(255,255,255,.28);
     background:rgba(255,255,255,.10);
-    color:#ffffff; font-family:inherit; font-size:13px; outline:none;
+    color:#ffffff; font-family:inherit; font-size:16px; outline:none;
     transition:border-color .15s, box-shadow .15s, background .15s;
   }
   input::placeholder { color:rgba(255,255,255,.45); }
@@ -184,23 +176,19 @@
     .wrap { padding:16px; }
     .card { padding:28px 22px 22px; border-radius:20px; }
   }
-  @media (prefers-reduced-motion: reduce) {
-    .bg ascii-art { opacity:.3; }
-  }
 </style>
 </head>
 <body>
 
-<div class="bg" aria-hidden="true">
+<div class="bg" id="asciify-bg" aria-hidden="true">
   <div class="bg-fallback"></div>
-  <ascii-art piece="edge-orbit"></ascii-art>
   <div class="bg-veil"></div>
 </div>
 
 <div class="wrap">
-  <div class="card">
+  <div class="card" id="login-card">
     <div class="brand">
-      <h1>jeff</h1>
+      <img class="logo-img" src="/jeff.png" alt="jeff" width="700" height="200">
       <p>Recursive Self Learning<br>Language Research Model</p>
     </div>
 
@@ -225,47 +213,6 @@
 const form = document.getElementById('form');
 const submit = document.getElementById('submit');
 const errorEl = document.getElementById('error');
-
-// --- Cover the viewport with the fixed-ratio ASCII piece ---
-// The piece is 200x100 cells, i.e. a 2:1 box. On a tall phone the viewport
-// is ~1:2, so scaling by height alone would make it enormous horizontally;
-// scaling by width alone leaves it small and centered. We measure the
-// rendered element and scale so it covers, then clamp the upper bound.
-function fitArt() {
-  const art = document.querySelector('.bg ascii-art');
-  if (!art) return;
-
-  // offsetWidth/offsetHeight are layout sizes and ignore CSS transforms,
-  // so repeated calls stay stable.
-  const baseW = art.offsetWidth;
-  const baseH = art.offsetHeight;
-  if (!baseW || !baseH) return;
-
-  const vw = window.innerWidth;
-  const vh = window.innerHeight;
-
-  // "cover": the larger ratio fills both dimensions.
-  const scale = Math.max(vw / baseW, vh / baseH);
-  const clamped = Math.min(Math.max(scale, 1), 3.2);
-  art.style.setProperty('--art-scale', clamped.toFixed(3));
-}
-
-function scheduleFit() {
-  requestAnimationFrame(() => {
-    fitArt();
-    // The web component may size itself just after first paint.
-    setTimeout(fitArt, 120);
-    setTimeout(fitArt, 400);
-  });
-}
-
-window.addEventListener('resize', scheduleFit);
-window.addEventListener('orientationchange', scheduleFit);
-if (window.visualViewport) {
-  window.visualViewport.addEventListener('resize', scheduleFit);
-}
-scheduleFit();
-window.addEventListener('load', scheduleFit);
 
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -297,5 +244,6 @@ form.addEventListener('submit', async (e) => {
   submit.textContent = 'Sign in';
 });
 </script>
+<script type="module" src="/asciify-login.js"></script>
 </body>
 </html>

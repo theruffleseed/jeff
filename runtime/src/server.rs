@@ -107,9 +107,13 @@ fn handle_connection(mut stream: TcpStream, state: &ServerState) -> Result<()> {
         return Ok(());
     }
     let method = if parts[0] == "HEAD" { "GET" } else { parts[0] };
-    let path = parts[1];
+    // Route on the path only; query strings are cache-busters, not routes.
+    let path = parts[1].split('?').next().unwrap_or(parts[1]);
     let session = session_cookie(&request);
-    let authed = session.as_deref().map(|t| state.sessions.valid(t)).unwrap_or(false);
+    let authed = session
+        .as_deref()
+        .map(|t| state.sessions.valid(t))
+        .unwrap_or(false);
 
     // Public routes: login page, login API, fonts.
     match (method, path) {
@@ -132,7 +136,10 @@ fn handle_connection(mut stream: TcpStream, state: &ServerState) -> Result<()> {
                 );
                 return write_all(&mut stream, &json_with_cookie("{\"ok\":true}", &cookie));
             }
-            return write_all(&mut stream, &unauthorized_json("Invalid username or password"));
+            return write_all(
+                &mut stream,
+                &unauthorized_json("Invalid username or password"),
+            );
         }
         ("POST", "/api/logout") => {
             if let Some(token) = session.as_deref() {
@@ -141,6 +148,9 @@ fn handle_connection(mut stream: TcpStream, state: &ServerState) -> Result<()> {
             return write_all(&mut stream, &clear_cookie_response());
         }
         ("GET", p) if p.starts_with("/fonts/") => {}
+        ("GET", "/jeff.png") => {}
+        ("GET", "/asciify-login.js") => {}
+        ("GET", "/asciify-chat.js") => {}
         _ => {
             if !authed {
                 // Browsers get the login page; API clients get 401.
@@ -154,18 +164,34 @@ fn handle_connection(mut stream: TcpStream, state: &ServerState) -> Result<()> {
 
     match (method, path) {
         ("GET", "/") => write_all(&mut stream, &serve_html()),
-        ("GET", "/fonts/OpenMono-Regular.woff2") => {
-            write_all(&mut stream, &serve_font(include_bytes!("../../web/fonts/OpenMono-Regular.woff2")))
-        }
-        ("GET", "/fonts/OpenMono-Medium.woff2") => {
-            write_all(&mut stream, &serve_font(include_bytes!("../../web/fonts/OpenMono-Medium.woff2")))
-        }
-        ("GET", "/fonts/OpenMono-SemiBold.woff2") => {
-            write_all(&mut stream, &serve_font(include_bytes!("../../web/fonts/OpenMono-SemiBold.woff2")))
-        }
-        ("GET", "/fonts/OpenMono-Bold.woff2") => {
-            write_all(&mut stream, &serve_font(include_bytes!("../../web/fonts/OpenMono-Bold.woff2")))
-        }
+        ("GET", "/jeff.png") => write_all(
+            &mut stream,
+            &serve_image(include_bytes!("../../web/jeff.png")),
+        ),
+        ("GET", "/asciify-login.js") => write_all(
+            &mut stream,
+            &serve_script(include_bytes!("../../web/asciify-login.js")),
+        ),
+        ("GET", "/asciify-chat.js") => write_all(
+            &mut stream,
+            &serve_script(include_bytes!("../../web/asciify-chat.js")),
+        ),
+        ("GET", "/fonts/OpenMono-Regular.woff2") => write_all(
+            &mut stream,
+            &serve_font(include_bytes!("../../web/fonts/OpenMono-Regular.woff2")),
+        ),
+        ("GET", "/fonts/OpenMono-Medium.woff2") => write_all(
+            &mut stream,
+            &serve_font(include_bytes!("../../web/fonts/OpenMono-Medium.woff2")),
+        ),
+        ("GET", "/fonts/OpenMono-SemiBold.woff2") => write_all(
+            &mut stream,
+            &serve_font(include_bytes!("../../web/fonts/OpenMono-SemiBold.woff2")),
+        ),
+        ("GET", "/fonts/OpenMono-Bold.woff2") => write_all(
+            &mut stream,
+            &serve_font(include_bytes!("../../web/fonts/OpenMono-Bold.woff2")),
+        ),
         ("GET", "/api/status") => {
             let status = StatusResponse {
                 model: state.model_name.clone(),
@@ -174,7 +200,10 @@ fn handle_connection(mut stream: TcpStream, state: &ServerState) -> Result<()> {
                 tokenizer: state.tokenizer_name.clone(),
                 status: "online".into(),
             };
-            write_all(&mut stream, &json_response(&serde_json::to_string(&status)?))
+            write_all(
+                &mut stream,
+                &json_response(&serde_json::to_string(&status)?),
+            )
         }
         ("GET", "/api/models") => write_all(&mut stream, &json_response(&models_json(state))),
         ("GET", "/api/training") => write_all(&mut stream, &json_response(&training_json())),
@@ -284,7 +313,10 @@ struct Rng(u64);
 
 impl Rng {
     fn new(seed: u64) -> Self {
-        Rng(seed.wrapping_mul(2862933555777941757).wrapping_add(3037000493) | 1)
+        Rng(seed
+            .wrapping_mul(2862933555777941757)
+            .wrapping_add(3037000493)
+            | 1)
     }
     fn next_u64(&mut self) -> u64 {
         let mut x = self.0;
@@ -313,11 +345,18 @@ fn sample_token(logits: &[f32], temperature: f64, top_k: usize, rng: &mut Rng) -
         return best as u32;
     }
 
-    let mut scaled: Vec<f32> = logits.iter().map(|&v| (v as f64 / temperature) as f32).collect();
+    let mut scaled: Vec<f32> = logits
+        .iter()
+        .map(|&v| (v as f64 / temperature) as f32)
+        .collect();
 
     if top_k > 0 && top_k < scaled.len() {
         let mut order: Vec<usize> = (0..scaled.len()).collect();
-        order.sort_unstable_by(|&a, &b| scaled[b].partial_cmp(&scaled[a]).unwrap_or(std::cmp::Ordering::Equal));
+        order.sort_unstable_by(|&a, &b| {
+            scaled[b]
+                .partial_cmp(&scaled[a])
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
         let threshold = scaled[order[top_k - 1]];
         for v in scaled.iter_mut() {
             if *v < threshold {
@@ -400,7 +439,11 @@ fn generate(state: &ServerState, req: &GenerateRequest) -> Result<GenerateRespon
     })
 }
 
-fn generate_stream(stream: &mut TcpStream, state: &ServerState, req: &GenerateRequest) -> Result<()> {
+fn generate_stream(
+    stream: &mut TcpStream,
+    state: &ServerState,
+    req: &GenerateRequest,
+) -> Result<()> {
     let start = Instant::now();
     let encoding = state
         .tokenizer
@@ -522,6 +565,26 @@ fn serve_html() -> Vec<u8> {
         html
     )
     .into_bytes()
+}
+
+fn serve_image(bytes: &[u8]) -> Vec<u8> {
+    let mut response = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nCache-Control: public, max-age=86400\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        bytes.len()
+    )
+    .into_bytes();
+    response.extend_from_slice(bytes);
+    response
+}
+
+fn serve_script(bytes: &[u8]) -> Vec<u8> {
+    let mut response = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/javascript; charset=utf-8\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        bytes.len()
+    )
+    .into_bytes();
+    response.extend_from_slice(bytes);
+    response
 }
 
 fn serve_font(bytes: &[u8]) -> Vec<u8> {

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Jeff — Independent Small Language Model</title>
 <style>
   @font-face { font-family: "OpenMono"; src: url("fonts/OpenMono-Regular.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
@@ -46,13 +46,11 @@
     gap: 18px;
     overflow-y: auto;
   }
-  .logo {
-    margin-bottom: 8px;
-  }
-  .logo span {
-    font-size: 34px; font-weight: 700; letter-spacing:-0.045em;
-    line-height:1;
-    color: var(--pistachio-dark);
+  .brand { display:flex; flex-direction:column; gap:7px; }
+  .brand-row { display:flex; align-items:center; gap:9px; flex-wrap:wrap; }
+  .logo-img {
+    display:block; height:32px; width:auto;
+    mix-blend-mode:multiply;
   }
   .brand .sub {
     font-size:10px; line-height:1.45; color:var(--muted);
@@ -79,15 +77,46 @@
   .section-body { display:none; padding-bottom:12px; }
   .section.open .section-body { display:block; }
 
+  /* Status pill: animated glyph + label beside the wordmark. */
   .status {
-    display: inline-flex; align-items: center; gap: 8px;
-    padding: 6px 12px; border-radius: 999px;
+    display: inline-flex; align-items: center; gap: 7px;
+    padding: 4px 10px 4px 8px; border-radius: 999px;
     background: var(--pill); border: 1px solid var(--pill-border);
-    font-size: 11px; color: var(--muted); width: fit-content;
+    font-size: 10px; letter-spacing: .04em; color: var(--muted);
+    width: fit-content;
+    transition: color .2s, background .2s, border-color .2s;
   }
-  .status .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); transition: background .2s; }
-  .status.online { color: var(--pistachio-dark); border-color: #dcebd0; background: var(--pistachio-soft); }
-  .status.online .dot { background: var(--pistachio); box-shadow: 0 0 0 3px rgba(147,197,114,.25); }
+  .status .glyph { display:inline-flex; align-items:flex-end; gap:2px; height:10px; }
+  .status .glyph i {
+    display:block; width:2px; border-radius:1px;
+    background:currentColor; opacity:.35;
+    transform-origin:bottom;
+    height:5px;
+  }
+  .status .glyph i:nth-child(2) { height:9px; }
+  .status .glyph i:nth-child(3) { height:6px; }
+
+  .status.online {
+    color: var(--pistachio-dark); border-color: #dcebd0; background: var(--pistachio-soft);
+  }
+  .status.online .glyph i { opacity:.7; animation: breathe 2.6s ease-in-out infinite; }
+  .status.online .glyph i:nth-child(2) { animation-delay: .2s; }
+  .status.online .glyph i:nth-child(3) { animation-delay: .4s; }
+
+  .status.training {
+    color: var(--white); background: var(--text); border-color: var(--text);
+  }
+  .status.training .glyph i { opacity:1; animation: eq .9s ease-in-out infinite; }
+  .status.training .glyph i:nth-child(2) { animation-delay: .15s; }
+  .status.training .glyph i:nth-child(3) { animation-delay: .3s; }
+
+  .status.offline .glyph i { opacity:.3; }
+
+  @keyframes breathe { 0%,100% { transform:scaleY(.55); } 50% { transform:scaleY(1); } }
+  @keyframes eq { 0%,100% { transform:scaleY(.35); } 50% { transform:scaleY(1); } }
+  @media (prefers-reduced-motion: reduce) {
+    .status .glyph i { animation: none !important; }
+  }
 
   .section-label {
     font-size: 10px; text-transform: uppercase; letter-spacing: .12em;
@@ -174,12 +203,36 @@
   }
   .latency-pill b { color: var(--pistachio-dark); }
 
-  .pane { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  .pane { flex: 1; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
   .hidden { display: none !important; }
 
-  #chat { flex: 1; overflow-y: auto; padding: 24px; display: flex; flex-direction: column; gap: 16px; }
+  .chat-stage {
+    position: relative; flex: 1; min-height: 0;
+    display: flex; flex-direction: column;
+    overflow: hidden; background: var(--white); isolation: isolate;
+  }
+  .chat-field {
+    position: absolute; inset: 0; z-index: 0;
+    background: var(--white); pointer-events: none;
+  }
+  #chat {
+    position: relative; z-index: 1;
+    flex: 1; overflow-y: auto; overflow-x: hidden; padding: 24px;
+    display: flex; flex-direction: column; gap: 16px;
+  }
 
-  .empty { color: var(--muted); text-align: center; margin: auto 0; font-size: 12px; }
+  .empty {
+    position: relative; isolation: isolate;
+    color: var(--muted); text-align: center; margin: auto 0; font-size: 12px;
+  }
+  .empty::before {
+    content: ""; position: absolute; z-index: -1;
+    inset: -18px 0;
+    background: radial-gradient(closest-side, rgba(255,255,255,.94) 38%, rgba(255,255,255,.62) 72%, transparent);
+    filter: blur(3px);
+    border-radius: 28px;
+    pointer-events: none;
+  }
   .empty code {
     display: inline-block; margin-top: 10px; padding: 5px 12px;
     border-radius: 999px; background: var(--pill); border: 1px solid var(--pill-border);
@@ -227,16 +280,17 @@
   .compare-foot { padding: 8px 12px; border-top: 1px solid var(--line); font-size: 10px; color: var(--muted); }
 
   /* Input */
-  .input-area { padding: 16px 24px 20px; border-top: 1px solid var(--line); }
-  .input-row { display: flex; gap: 10px; align-items: stretch; }
+  .input-area { padding: 16px 24px 20px; border-top: 1px solid var(--line); min-width: 0; }
+  .input-row { display: flex; gap: 10px; align-items: stretch; min-width: 0; }
   #prompt, #compare-prompt {
-    flex: 1; padding: 13px 18px; border-radius: 999px;
+    flex: 1 1 0; min-width: 0; padding: 13px 18px; border-radius: 999px;
     border: 1px solid var(--pill-border); background: var(--white); color: var(--text);
     font-family: inherit; font-size: 13px; outline: none; transition: border-color .15s, box-shadow .15s;
   }
   #prompt::placeholder, #compare-prompt::placeholder { color: var(--muted); }
   #prompt:focus, #compare-prompt:focus { border-color: var(--pistachio); box-shadow: 0 0 0 3px var(--pistachio-soft); }
   button.primary {
+    flex: 0 0 auto; white-space: nowrap;
     padding: 13px 24px; border-radius: 999px; border: 1px solid var(--pistachio);
     background: var(--pistachio); color: #fff; font-family: inherit; font-size: 13px;
     font-weight: 600; cursor: pointer; transition: background .15s;
@@ -343,7 +397,7 @@
 
   @media (max-width: 380px) {
     .aside-foot { display: none; }
-    .logo span { font-size: 30px; }
+    .logo-img { height: 28px; }
   }
 </style>
 </head>
@@ -353,11 +407,15 @@
 
 <aside id="sidebar">
   <div class="brand">
-    <div class="logo"><span>jeff</span></div>
+    <div class="brand-row">
+      <img class="logo-img" src="/jeff.png" alt="jeff" width="700" height="200">
+      <span class="status" id="status" role="status" aria-live="polite">
+        <span class="glyph" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span id="status-text">connecting…</span>
+      </span>
+    </div>
     <div class="sub">Recursive Self Learning<br>Language Research Model</div>
   </div>
-
-  <span class="status" id="status"><span class="dot"></span><span id="status-text">connecting…</span></span>
 
   <div class="section open" data-section="model">
     <button class="section-toggle" onclick="toggleSection(this)" aria-expanded="true">
@@ -453,10 +511,13 @@
 
   <!-- Chat pane -->
   <section class="pane" id="pane-chat">
-    <div id="chat">
-      <div class="empty" id="empty">
-        Research baseline — expect repetitive, experimental text.<br>
-        <code onclick="quick(this)">Julia is a language that</code>
+    <div class="chat-stage">
+      <div class="chat-field" id="chat-field" aria-hidden="true"></div>
+      <div id="chat">
+        <div class="empty" id="empty">
+          Research baseline — expect repetitive, experimental text.<br>
+          <code onclick="quick(this)">Julia is a language that</code>
+        </div>
       </div>
     </div>
     <div class="input-area">
@@ -549,21 +610,29 @@ document.addEventListener('keydown', e => {
 
 function quick(el) { $('prompt').value = el.textContent; $('prompt').focus(); }
 
+let serverOnline = false;
+let trainingActive = false;
+
+function renderStatus() {
+  const state = !serverOnline ? 'offline' : (trainingActive ? 'training' : 'online');
+  $('status').className = 'status ' + state;
+  $('status-text').textContent = state;
+}
+
 async function checkStatus() {
   try {
-    const r = await fetch('api/status', { cache: 'no-store' });
+    const r = await fetch('api/status?t=' + Date.now(), { cache: 'no-store' });
     const d = await r.json();
-    $('status').classList.add('online');
-    $('status-text').textContent = 'online';
+    serverOnline = true;
     $('m-name').textContent = d.model || '—';
     $('m-params').textContent = d.parameters ? d.parameters.toLocaleString() : '—';
     $('m-context').textContent = (d.context_length || '—') + ' tok';
     $('m-tokenizer').textContent = d.tokenizer || '—';
     $('t-model').textContent = d.model || '—';
   } catch (e) {
-    $('status').classList.remove('online');
-    $('status-text').textContent = 'offline';
+    serverOnline = false;
   }
+  renderStatus();
 }
 
 function setLatency(sec) {
@@ -742,32 +811,52 @@ function fmtEta(sec) {
 
 async function pollTraining() {
   try {
-    const r = await fetch('api/training', { cache: 'no-store' });
+    const r = await fetch('api/training?t=' + Date.now(), { cache: 'no-store' });
     const d = await r.json();
     if (!d || !d.run) {
+      trainingActive = false;
       $('t-run').textContent = 'no active run';
       $('t-status').textContent = 'idle';
       $('t-status').className = 'train-status';
       return;
     }
+    trainingActive = d.status === 'training';
     $('t-run').textContent = d.run;
     $('t-status').textContent = d.status;
     $('t-status').className = 'train-status ' + (d.status || '');
-    const pct = d.progress != null ? Math.round(d.progress * 100) : 0;
-    $('t-bar').style.width = pct + '%';
+    // One decimal so slow runs visibly move between refreshes.
+    const pct = d.progress != null ? d.progress * 100 : 0;
+    $('t-bar').style.width = pct.toFixed(1) + '%';
     $('t-step').textContent = 'step ' + fmt(d.step) + ' / ' + fmt(d.max_steps);
-    $('t-pct').textContent = pct + '%';
+    $('t-pct').textContent = pct.toFixed(1) + '%';
     $('t-tokens').textContent = fmt(d.tokens_processed) + ' tok';
     $('t-speed').textContent = d.tokens_per_sec ? fmt(d.tokens_per_sec) + ' tok/s' : '—';
     $('t-val').textContent = 'val bpb ' + (d.val_bpb != null ? Number(d.val_bpb).toFixed(4) : '—');
     $('t-eta').textContent = 'ETA ' + fmtEta(d.eta_sec);
-  } catch (e) { /* next poll will retry */ }
+  } catch (e) {
+    /* next poll will retry */
+  } finally {
+    renderStatus();
+  }
+}
+
+let pollTick = 0;
+function pollAll() {
+  pollTraining();
+  if (pollTick++ % 5 === 0) checkStatus();
 }
 
 checkStatus();
 loadRegistry();
-pollTraining();
-setInterval(pollTraining, 5000);
+pollAll();
+setInterval(pollAll, 2000);
+
+// Background tabs throttle timers; refresh immediately when the user returns.
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) { checkStatus(); pollTraining(); }
+});
+window.addEventListener('focus', () => { checkStatus(); pollTraining(); });
 </script>
+<script type="module" src="/asciify-chat.js"></script>
 </body>
 </html>

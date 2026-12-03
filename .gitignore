@@ -11,6 +11,9 @@ venv/
 # Rust
 target/
 
+# Web build dependencies
+web/node_modules/
+
 # Data and model artifacts
 data/
 artifacts/

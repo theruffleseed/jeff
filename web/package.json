@@ -1,0 +1,14 @@
+{
+  "name": "jeff-web-assets",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:asciify": "esbuild asciify-login.src.js --bundle --minify --format=esm --target=es2020 --outfile=asciify-login.js && esbuild asciify-chat.src.js --bundle --minify --format=esm --target=es2020 --outfile=asciify-chat.js"
+  },
+  "dependencies": {
+    "asciify-engine": "4.34.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

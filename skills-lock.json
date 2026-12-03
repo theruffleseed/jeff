@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "asciify-engine": {
+      "commit": "7aa4c6b468304d0d7692cf251c9ff4fafcb61dc3",
+      "computedHash": "45a43de55e690d360dc5ef7b92ead05f5299a9b73d25597204ba9f43abd243a7",
+      "skillPath": "skills/asciify-engine/SKILL.md",
+      "source": "ayangabryl/asciify-engine",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

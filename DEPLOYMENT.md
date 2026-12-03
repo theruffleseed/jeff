@@ -93,6 +93,24 @@ scp deploy/models.json jeff-vps:/home/jeff/app/models.json
 
 The app shows this registry in the sidebar (validation bits/byte per run).
 
+## Asciify background assets
+
+The `/login` Swell background and the chat Drift background are built from
+`web/asciify-login.src.js` and `web/asciify-chat.src.js` into
+`web/asciify-login.js` and `web/asciify-chat.js` with esbuild, then embedded
+into the runtime.
+
+```bash
+cd web
+npm install
+npm run build:asciify
+cd ../runtime
+cargo build --release
+```
+
+`npm install` is only needed to rebuild the assets; the running runtime does
+not need Node.
+
 ## Streaming
 
 `/api/generate_stream` uses Server-Sent Events with chunked transfer encoding.
