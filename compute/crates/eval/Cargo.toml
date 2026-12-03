@@ -1,0 +1,19 @@
+[package]
+name = "jeff-eval"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "jeff-eval"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+candle-core = "0.9"
+candle-nn = "0.9"
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokenizers = "0.21"

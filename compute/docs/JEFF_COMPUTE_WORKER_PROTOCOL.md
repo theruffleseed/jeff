@@ -149,22 +149,42 @@ Output `result.json`:
 Config:
 
 ```json
-{ "seed": 7, "sample_count": 200, "context_length": 256, "split": "validation" }
+{ "split": "validation", "windows": 512, "batch_size": 8, "seed": 7 }
 ```
 
 Output:
 
 ```json
 {
-  "loss": 4.31,
-  "perplexity": 74.4,
-  "bits_per_byte": 1.91,
-  "tokens": 51200,
-  "sample_digest": "..."
+  "schema": "eval-result.v1",
+  "split": "validation",
+  "model_sha256": "...",
+  "tokenizer_sha256": "...",
+  "dataset_manifest_sha256": "...",
+  "settings": { "windows": 512, "batch_size": 8, "special_token_max": 2 },
+  "metrics": {
+    "windows": 512,
+    "sample_sha256": "...",
+    "content_tokens": 129071,
+    "target_tokens": 131072,
+    "special_tokens": 2001,
+    "bytes": 463383,
+    "nats": 473165.7,
+    "loss": 3.6659,
+    "loss_all": 3.6100,
+    "perplexity": 39.09,
+    "bits_per_byte": 1.4732,
+    "duration_sec": 50.3
+  }
 }
 ```
 
-The sample indices are derived deterministically from the seed and the approved dataset artifact. The worker must not choose its own samples.
+The executor is `jeff-eval` (Rust/Candle). It uses the same architecture as the
+serving runtime, fixed evenly spaced windows over the approved split, special
+tokens 0/1/2 excluded from loss and bytes, and exact ByteLevel token-byte
+accounting. The worker must not choose its own samples. `seed` is recorded but
+the fixed audit windows are seed-independent. The reference records are
+`compute/fixtures/eval_v3_validation.json` and `eval_v3_test.json`.
 
 ### `hparam.v1`
 

@@ -2,7 +2,7 @@
 
 Permissioned volunteer computing for approved contributors. This directory is the pilot implementation, kept separate from the model training and inference code.
 
-**Status:** Phase 1 specifications complete. Phase 2 scaffold complete. Phase 3 coordinator core complete. Phase 4 worker complete for the first workload: pairing, hardware probe, signed polling, benchmark execution, result upload, and verification. A closed coordinator is deployed at `https://jeff.angy.mom/compute/`; no owner account exists and registration is disabled. Contributor login, application review, dashboard, worker pairing, leaderboard, and the admin console are implemented. `eval.v1`, artifact transfer, worker packaging, and pilot hardening remain. V3 training is complete and the V3 audit is frozen; promotion is pending owner approval.
+**Status:** Phase 1 specifications complete. Phase 2 scaffold complete. Phase 3 coordinator core complete. Phase 4 worker complete for the first workload: pairing, hardware probe, signed polling, benchmark execution, result upload, and verification. A closed coordinator is deployed at `https://jeff.angy.mom/compute/`; no owner account exists and registration is disabled. Contributor login, application review, dashboard, worker pairing, leaderboard, the admin console, and the `eval.v1` executor are implemented. Worker artifact download, worker packaging, and pilot hardening remain. V3 training is complete and the V3 audit is frozen; promotion is pending owner approval.
 
 ## Closed deployment
 

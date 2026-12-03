@@ -155,10 +155,13 @@ macOS is added after Windows and Linux pass.
 - Deterministic enough for hardware fingerprinting.
 
 ### `eval.v1`
-- Rust/Candle executor reusing the model architecture.
-- Fixed sample indices derived from seed and dataset digest.
-- Outputs loss, perplexity, BPB, tokens, sample digest.
-- Reference result produced on the VPS for comparison.
+- Rust/Candle executor (`jeff-eval`) reusing the model architecture.
+- Fixed evenly spaced windows over the approved split.
+- Outputs loss, perplexity, BPB, tokens, and sample digest.
+- Reference records are in `compute/fixtures/`.
+- Status: executor complete and verified against the Python audit (BPB delta
+  below 1e-5 on validation and test). Worker artifact download and job
+  integration are pending.
 
 ### `hparam.v1`
 - Signed Python bundle with pinned wheels.

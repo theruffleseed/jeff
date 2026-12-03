@@ -122,6 +122,12 @@ Thew .
 Load time is ~0.08 s on the VPS; RSS is ~54 MB. Parity matched exactly, so the
 deployed runtime reproduces the trained checkpoint.
 
+The Rust/Candle `jeff-eval` executor also reproduces this audit. On the same
+512-window sets, token counts, byte counts, and sample hashes match exactly;
+BPB differs by 5.2e-6 on validation (1.4731526 vs 1.4731474) and 7.0e-6 on
+test. The difference is float accumulation order, not a sample or accounting
+difference.
+
 ## Frozen release
 
 `artifacts/release_v3/` was created by copy, not move. V1 and V2 artifacts were

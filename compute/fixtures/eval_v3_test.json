@@ -1,0 +1,33 @@
+{
+  "config_sha256": "236a8705345124f83d4ff84f0406d0d2d78630385532baf7e423d4bac4cbea90",
+  "context_length": 256,
+  "dataset_manifest_sha256": "881ab387dc5e15b196f1a8856cb758f32f99757cce37b318b584e9ce916491cf",
+  "metrics": {
+    "bits_per_byte": 1.4857871272399672,
+    "bytes": 454994,
+    "content_tokens": 129041,
+    "duration_sec": 49.65159921,
+    "loss": 3.6312822106712908,
+    "loss_all": 3.5750167752480797,
+    "nats": 468584.28774723405,
+    "perplexity": 37.76120340749293,
+    "sample_sha256": "208679b52a46eca83481c819d5dac82e9d214efa401f581eac1eb405d3f0e69f",
+    "special_tokens": 2031,
+    "target_tokens": 131072,
+    "windows": 512
+  },
+  "model_sha256": "e3e706108c49f5d79de28c547f8dc3b26b4e459a79db17b0ca812cbe58d43aea",
+  "schema": "eval-result.v1",
+  "seed": 7,
+  "settings": {
+    "batch_size": 8,
+    "special_token_max": 2,
+    "windows": 512
+  },
+  "split": "test",
+  "token_byte_map": {
+    "ok": true,
+    "sample_bytes": 52
+  },
+  "tokenizer_sha256": "5717bac880480d8d959783969aea6b886dddfe8174021edff1edf5d8e3f9c3f9"
+}

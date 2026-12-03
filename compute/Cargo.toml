@@ -5,6 +5,7 @@ members = [
     "crates/coordinator",
     "crates/worker",
     "crates/admin",
+    "crates/eval",
 ]
 
 [workspace.package]
