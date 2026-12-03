@@ -1,0 +1,30 @@
+[Unit]
+Description=Jeff Compute coordinator
+After=network.target
+
+[Service]
+Type=simple
+User=jeffcompute
+Group=jeffcompute
+WorkingDirectory=/home/jeffcompute/compute
+ExecStart=/home/jeffcompute/compute/bin/jeff-coordinator --bind 127.0.0.1:8090 --db /home/jeffcompute/compute/data/compute.db --web /home/jeffcompute/compute/web --signing-key /home/jeffcompute/compute/data/coordinator.key
+Restart=on-failure
+RestartSec=5
+UMask=0077
+Environment=RUST_LOG=info
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/jeffcompute/compute/data
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

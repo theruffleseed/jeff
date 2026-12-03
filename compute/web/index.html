@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Jeff Compute Network</title>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<main class="wrap">
+  <header class="brand">
+    <img class="logo" src="./jeff.png" alt="jeff" width="700" height="200">
+    <span class="status" id="status" role="status" aria-live="polite">
+      <span class="glyph" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span id="status-text">connecting…</span>
+    </span>
+  </header>
+
+  <section class="hero">
+    <p class="eyebrow">Jeff Compute Network</p>
+    <h1>Donate spare compute to independent language model research.</h1>
+    <p class="lede">
+      Approved contributors run signed, bounded research jobs. Recognition only.
+      No payments, tokens, or cryptocurrency.
+    </p>
+    <div class="chips" aria-label="Supported compute">
+      <span>CPU</span>
+      <span>NVIDIA GPU</span>
+      <span>Windows</span>
+      <span>Linux</span>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Pilot build</h2>
+    <p>
+      The coordinator, worker protocol, and contribution accounting are being
+      built in stages. This page will become the contributor dashboard,
+      application status, and leaderboard.
+    </p>
+    <ul>
+      <li>Applications are reviewed manually.</li>
+      <li>Workers connect outbound only.</li>
+      <li>Jobs are signed, allowlisted, and resource-capped.</li>
+      <li>Verified compute hours decide Seeder, Computer, and Researcher.</li>
+    </ul>
+  </section>
+
+  <footer>
+    <a href="../">Jeff model</a>
+    <span aria-hidden="true">·</span>
+    <span>Pilot not open for public registration</span>
+  </footer>
+</main>
+<script src="./app.js"></script>
+</body>
+</html>

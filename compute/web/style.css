@@ -1,0 +1,166 @@
+@font-face {
+  font-family: "OpenMono";
+  src: url("/fonts/OpenMono-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "OpenMono";
+  src: url("/fonts/OpenMono-SemiBold.woff2") format("woff2");
+  font-weight: 600;
+  font-display: swap;
+}
+
+:root {
+  --white: #ffffff;
+  --pill: #f3f4f1;
+  --pill-border: #e6e9e2;
+  --text: #2b2f2a;
+  --muted: #8b9188;
+  --pistachio: #93c572;
+  --pistachio-dark: #56812f;
+  --pistachio-soft: #eef6e5;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html { height: 100%; }
+body {
+  min-height: 100%;
+  font-family: "OpenMono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  background: var(--white);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+
+.wrap {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 48px 24px 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 40px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.logo {
+  display: block;
+  height: 34px;
+  width: auto;
+  mix-blend-mode: multiply;
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 10px 4px 8px;
+  border-radius: 999px;
+  background: var(--pill);
+  border: 1px solid var(--pill-border);
+  font-size: 10px;
+  letter-spacing: .04em;
+  color: var(--muted);
+  transition: color .2s, background .2s, border-color .2s;
+}
+.status .glyph { display: inline-flex; align-items: flex-end; gap: 2px; height: 10px; }
+.status .glyph i {
+  display: block;
+  width: 2px;
+  height: 5px;
+  border-radius: 1px;
+  background: currentColor;
+  opacity: .35;
+  transform-origin: bottom;
+}
+.status .glyph i:nth-child(2) { height: 9px; }
+.status .glyph i:nth-child(3) { height: 6px; }
+.status.online {
+  color: var(--pistachio-dark);
+  border-color: #dcebd0;
+  background: var(--pistachio-soft);
+}
+.status.online .glyph i { opacity: .7; animation: breathe 2.6s ease-in-out infinite; }
+.status.online .glyph i:nth-child(2) { animation-delay: .2s; }
+.status.online .glyph i:nth-child(3) { animation-delay: .4s; }
+.status.training {
+  color: var(--white);
+  background: var(--text);
+  border-color: var(--text);
+}
+.status.training .glyph i { opacity: 1; animation: eq .9s ease-in-out infinite; }
+.status.training .glyph i:nth-child(2) { animation-delay: .15s; }
+.status.training .glyph i:nth-child(3) { animation-delay: .3s; }
+.status.offline .glyph i { opacity: .3; }
+
+@keyframes breathe { 0%,100% { transform: scaleY(.55); } 50% { transform: scaleY(1); } }
+@keyframes eq { 0%,100% { transform: scaleY(.35); } 50% { transform: scaleY(1); } }
+
+.hero { display: flex; flex-direction: column; gap: 16px; }
+.eyebrow {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: .14em;
+  color: var(--muted);
+}
+h1 {
+  font-size: clamp(26px, 5vw, 38px);
+  line-height: 1.15;
+  letter-spacing: -0.035em;
+  font-weight: 600;
+  max-width: 18ch;
+}
+.lede {
+  max-width: 58ch;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chips span {
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--pill);
+  border: 1px solid var(--pill-border);
+  font-size: 11px;
+  color: var(--text);
+}
+
+.card {
+  padding: 22px 24px;
+  border-radius: 18px;
+  background: var(--pill);
+  border: 1px solid var(--pill-border);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.card h2 { font-size: 14px; font-weight: 600; }
+.card p { color: var(--muted); font-size: 13px; }
+.card ul { padding-left: 18px; color: var(--muted); font-size: 13px; display: flex; flex-direction: column; gap: 4px; }
+
+footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  font-size: 11px;
+  color: var(--muted);
+}
+footer a { color: var(--pistachio-dark); text-decoration: none; }
+footer a:hover { text-decoration: underline; text-underline-offset: 2px; }
+
+@media (max-width: 480px) {
+  .wrap { padding: 32px 18px; gap: 32px; }
+  .logo { height: 28px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status .glyph i { animation: none !important; }
+}

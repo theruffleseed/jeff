@@ -1,0 +1,15 @@
+[Unit]
+Description=Backup the Jeff Compute SQLite database
+After=jeff-compute.service
+
+[Service]
+Type=oneshot
+User=jeffcompute
+Group=jeffcompute
+ExecStart=/home/jeffcompute/compute/bin/backup.sh
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/jeffcompute/compute/data /home/jeffcompute/backups

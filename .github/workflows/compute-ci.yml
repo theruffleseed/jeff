@@ -1,0 +1,32 @@
+name: compute-ci
+
+on:
+  push:
+    paths:
+      - "compute/**"
+      - ".github/workflows/compute-ci.yml"
+  pull_request:
+    paths:
+      - "compute/**"
+      - ".github/workflows/compute-ci.yml"
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: compute
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: compute
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --workspace
