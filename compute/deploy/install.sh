@@ -30,12 +30,13 @@ if ! id "$USER" >/dev/null 2>&1; then
     useradd --system --create-home --home-dir /home/jeffcompute --shell /usr/sbin/nologin "$USER"
 fi
 
-install -d -o "$USER" -g "$USER" -m 755 "$APP" "$APP/bin" "$APP/web" "$APP/data"
+install -d -o "$USER" -g "$USER" -m 755 "$APP" "$APP/bin" "$APP/web" "$APP/deploy" "$APP/data"
 install -d -o "$USER" -g "$USER" -m 700 /home/jeffcompute/backups
 
 install -o "$USER" -g "$USER" -m 755 "$STAGE/bin/jeff-coordinator" "$APP/bin/jeff-coordinator"
 install -o "$USER" -g "$USER" -m 755 "$STAGE/bin/jeff-compute-admin" "$APP/bin/jeff-compute-admin"
 install -o "$USER" -g "$USER" -m 755 "$STAGE/deploy/backup.sh" "$APP/bin/backup.sh"
+install -o "$USER" -g "$USER" -m 755 "$STAGE/deploy/sync_artifacts.py" "$APP/deploy/sync_artifacts.py"
 install -o "$USER" -g "$USER" -m 644 "$STAGE/web/"* "$APP/web/"
 chmod 700 "$APP/data"
 chown -R "$USER:$USER" "$APP"
