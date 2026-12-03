@@ -23,6 +23,8 @@ def main():
     parser.add_argument("--micro-batch-size", type=int, default=4)
     parser.add_argument("--grad-accum-steps", type=int, default=1)
     parser.add_argument("--seed", type=int, default=20261202)
+    parser.add_argument("--resume", default=None,
+                        help="checkpoint path to resume from")
     args = parser.parse_args()
 
     model_config = ModelConfig.control() if args.model == "control" else ModelConfig()
@@ -47,7 +49,7 @@ def main():
         output_dir=args.output_dir,
     )
 
-    summary = train(config, train_dataset, val_dataset, tokenizer)
+    summary = train(config, train_dataset, val_dataset, tokenizer, args.resume)
     print(f"\nSmoke test complete. Summary saved to {args.output_dir}/summary.json")
 
 

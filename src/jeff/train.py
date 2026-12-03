@@ -152,7 +152,13 @@ def load_checkpoint(
     return checkpoint
 
 
-def train(config: TrainConfig, dataset, val_dataset=None, tokenizer=None) -> dict:
+def train(
+    config: TrainConfig,
+    dataset,
+    val_dataset=None,
+    tokenizer=None,
+    resume_from: str | Path | None = None,
+) -> dict:
     torch.manual_seed(config.seed)
     np.random.seed(config.seed)
 
@@ -174,6 +180,31 @@ def train(config: TrainConfig, dataset, val_dataset=None, tokenizer=None) -> dic
     start_time = time.time()
     best_val_loss = float("inf")
     best_val_bpb = float("inf")
+    resume_from_step = None
+
+    if resume_from is not None:
+        ckpt_path = Path(resume_from)
+        ckpt = load_checkpoint(ckpt_path, model, optimizer)
+        step = int(ckpt.get("step", 0)) + 1
+        resume_from_step = step
+        # Older checkpoints omit the token count; derive it from the config so
+        # throughput and summary numbers stay correct after a resume.
+        stored_tokens = ckpt.get("tokens_processed")
+        if stored_tokens is None:
+            per_step = (
+                config.micro_batch_size
+                * config.model.context_length
+                * config.grad_accum_steps
+            )
+            stored_tokens = step * per_step
+            print(f"tokens_processed missing; derived {stored_tokens:,} from config")
+        tokens_processed = int(stored_tokens)
+        best_val_loss = float(ckpt.get("val_loss") or float("inf"))
+        best_val_bpb = float(ckpt.get("val_bpb") or float("inf"))
+        print(f"Resumed from {ckpt_path} at step {step:,} "
+              f"({tokens_processed:,} tokens, best val_bpb {best_val_bpb:.4f})")
+
+    resume_tokens = tokens_processed
 
     while step < config.max_steps:
         lr = get_lr(step, config)
@@ -204,7 +235,10 @@ def train(config: TrainConfig, dataset, val_dataset=None, tokenizer=None) -> dic
         optimizer.step()
 
         elapsed = time.time() - start_time
-        tokens_per_sec = tokens_processed / elapsed if elapsed > 0 else 0
+        # Throughput must use work done *in this session*; tokens_processed is
+        # cumulative across resumes, so dividing it by session time inflates it.
+        session_tokens = tokens_processed - resume_tokens
+        tokens_per_sec = session_tokens / elapsed if elapsed > 0 else 0
 
         log_entry = {
             "step": step,
@@ -252,6 +286,7 @@ def train(config: TrainConfig, dataset, val_dataset=None, tokenizer=None) -> dic
             save_checkpoint(
                 model, optimizer, step, config,
                 output_dir / f"checkpoint_{step:06d}.pt",
+                extra={"tokens_processed": tokens_processed},
             )
 
         log_file.write(json.dumps(log_entry) + "\n")
@@ -270,10 +305,11 @@ def train(config: TrainConfig, dataset, val_dataset=None, tokenizer=None) -> dic
         "total_steps": step,
         "tokens_processed": tokens_processed,
         "total_time_sec": round(total_time, 1),
-        "tokens_per_sec": round(tokens_processed / total_time, 1),
+        "tokens_per_sec": round((tokens_processed - resume_tokens) / total_time, 1) if total_time > 0 else 0,
         "final_train_loss": accum_loss,
         "best_val_loss": best_val_loss,
         "best_val_bpb": best_val_bpb if best_val_bpb != float("inf") else None,
+        "resumed_from_step": resume_from_step,
     }
 
     (output_dir / "summary.json").write_text(json.dumps(summary, indent=2))
