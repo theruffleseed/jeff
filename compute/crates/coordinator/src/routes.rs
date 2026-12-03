@@ -143,6 +143,22 @@ fn require_admin(req: &Request, state: &AppState) -> Result<SessionUser, Respons
     Ok(user)
 }
 
+fn admin_action_allowed(state: &AppState, admin: &SessionUser) -> Result<(), Response> {
+    if state.action_limiter.allow(
+        &format!("admin:{}", admin.id),
+        60,
+        Duration::from_secs(3600),
+    ) {
+        Ok(())
+    } else {
+        Err(Response::error(
+            429,
+            "rate_limited",
+            "Too many admin actions",
+        ))
+    }
+}
+
 fn require_worker(req: &Request, state: &AppState) -> Result<WorkerIdentity, Response> {
     let worker_id = req
         .header("x-jeff-worker")
@@ -184,6 +200,23 @@ fn require_worker(req: &Request, state: &AppState) -> Result<WorkerIdentity, Res
         .map_err(internal)?
     {
         return Err(Response::error(401, "replay", "Nonce already used"));
+    }
+
+    let (scope, limit, window_secs) = if req.path.ends_with("/poll") {
+        ("poll", 120, 60)
+    } else if req.path.ends_with("/heartbeat") {
+        ("heartbeat", 4, 60)
+    } else if req.path.ends_with("/result") {
+        ("result", 30, 3600)
+    } else {
+        ("worker", 600, 60)
+    };
+    if !state.action_limiter.allow(
+        &format!("{scope}:{}", worker.id),
+        limit,
+        Duration::from_secs(window_secs),
+    ) {
+        return Err(Response::error(429, "rate_limited", "Too many worker requests"));
     }
     Ok(worker)
 }
@@ -472,6 +505,13 @@ fn create_pairing_code(req: &Request, state: &AppState) -> Response {
     let name = body.name.trim();
     if name.is_empty() || name.len() > 64 {
         return Response::error(400, "invalid_name", "Worker name is required");
+    }
+    if !state.action_limiter.allow(
+        &format!("pairing:{}", user.id),
+        5,
+        Duration::from_secs(3600),
+    ) {
+        return Response::error(429, "rate_limited", "Too many pairing codes");
     }
 
     let code = auth::random_pairing_code();
@@ -922,6 +962,9 @@ fn admin_approve_user(req: &Request, state: &AppState, user_id: &str) -> Respons
         Ok(admin) => admin,
         Err(response) => return response,
     };
+    if let Err(response) = admin_action_allowed(state, &admin) {
+        return response;
+    }
     if let Err(error) = state.db.approve_user_by_id(user_id, auth::now()) {
         return Response::error(404, "not_found", &error.to_string());
     }
@@ -942,6 +985,9 @@ fn admin_suspend_user(req: &Request, state: &AppState, user_id: &str) -> Respons
         Ok(admin) => admin,
         Err(response) => return response,
     };
+    if let Err(response) = admin_action_allowed(state, &admin) {
+        return response;
+    }
     if let Err(error) = state.db.suspend_user_by_id(user_id, auth::now()) {
         return Response::error(404, "not_found", &error.to_string());
     }
@@ -977,6 +1023,9 @@ fn admin_review_application(
         Ok(admin) => admin,
         Err(response) => return response,
     };
+    if let Err(response) = admin_action_allowed(state, &admin) {
+        return response;
+    }
     if let Err(error) = state
         .db
         .review_application(application_id, status, &admin.id, auth::now())
@@ -1010,6 +1059,9 @@ fn admin_revoke_worker(req: &Request, state: &AppState, worker_id: &str) -> Resp
         Ok(admin) => admin,
         Err(response) => return response,
     };
+    if let Err(response) = admin_action_allowed(state, &admin) {
+        return response;
+    }
     if let Err(error) = state.db.revoke_worker(worker_id, auth::now()) {
         return Response::error(404, "not_found", &error.to_string());
     }
@@ -1040,6 +1092,9 @@ fn admin_create_job(req: &Request, state: &AppState) -> Response {
         Ok(admin) => admin,
         Err(response) => return response,
     };
+    if let Err(response) = admin_action_allowed(state, &admin) {
+        return response;
+    }
     let manifest: Manifest = match req.json() {
         Ok(manifest) => manifest,
         Err(response) => return response,
@@ -1122,6 +1177,8 @@ struct EvalCatalog {
     model_sha256: String,
     config_sha256: String,
     tokenizer_sha256: String,
+    #[serde(default)]
+    executor_sha256: HashMap<String, String>,
     splits: HashMap<String, EvalSplit>,
 }
 
@@ -1172,6 +1229,9 @@ fn admin_create_eval_job(req: &Request, state: &AppState) -> Response {
         Ok(admin) => admin,
         Err(response) => return response,
     };
+    if let Err(response) = admin_action_allowed(state, &admin) {
+        return response;
+    }
     let body: EvalJobBody = match req.json() {
         Ok(body) => body,
         Err(response) => return response,
@@ -1217,6 +1277,7 @@ fn admin_create_eval_job(req: &Request, state: &AppState) -> Response {
         &split.manifest_sha256,
     ];
     hashes.extend(split.shards.iter().map(|shard| &shard.sha256));
+    hashes.extend(catalog.executor_sha256.values());
     if hashes.iter().any(|hash| !is_sha256(hash)) {
         return Response::error(
             503,
@@ -1253,6 +1314,7 @@ fn admin_create_eval_job(req: &Request, state: &AppState) -> Response {
             "seed": 7,
             "model_config_sha256": catalog.config_sha256,
             "tokenizer_sha256": catalog.tokenizer_sha256,
+            "executor_sha256": catalog.executor_sha256,
             "dataset_manifest_sha256": split.manifest_sha256,
             "dataset_shards": shards,
         }),
@@ -1285,6 +1347,9 @@ fn admin_cancel_job(req: &Request, state: &AppState, job_id: &str) -> Response {
         Ok(admin) => admin,
         Err(response) => return response,
     };
+    if let Err(response) = admin_action_allowed(state, &admin) {
+        return response;
+    }
     if let Err(error) = state.db.cancel_job(job_id, auth::now()) {
         return Response::error(409, "invalid_state", &error.to_string());
     }
@@ -1310,6 +1375,9 @@ fn admin_verify_job(req: &Request, state: &AppState, job_id: &str) -> Response {
         Ok(admin) => admin,
         Err(response) => return response,
     };
+    if let Err(response) = admin_action_allowed(state, &admin) {
+        return response;
+    }
     let body: VerifyBody = match req.json() {
         Ok(body) => body,
         Err(response) => return response,
@@ -1814,6 +1882,7 @@ mod tests {
             "model_sha256": &sha,
             "config_sha256": &sha,
             "tokenizer_sha256": &sha,
+            "executor_sha256": {"linux": &sha},
             "splits": {
                 "validation": {
                     "manifest_sha256": &sha,

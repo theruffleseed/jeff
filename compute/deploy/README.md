@@ -65,8 +65,14 @@ VPS, or run the script there against the release:
 runuser -u jeffcompute -- python3 /home/jeffcompute/compute/deploy/sync_artifacts.py \
   --release /home/jeffcompute/release_v3 \
   --data /home/jeffcompute/wikitext103_full \
-  --out /home/jeffcompute/compute/data/artifacts
+  --out /home/jeffcompute/compute/data/artifacts \
+  --executor-hash linux=<linux-jeff-eval-sha256> \
+  --executor-hash windows=<windows-jeff-eval-sha256>
 ```
+
+Pass `--executor PLATFORM=PATH` instead when the `jeff-eval` binaries are
+present. The pinned hashes are placed in the signed `eval.v1` manifest, and the
+worker verifies its own binary against the entry for its platform.
 
 If the catalog is missing, `POST /api/admin/jobs/eval` returns
 `503 artifacts_not_ready`.

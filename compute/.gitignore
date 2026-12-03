@@ -1,6 +1,7 @@
 /target
 /data
 /artifacts
+/dist
 *.db
 *.db-wal
 *.db-shm

@@ -284,6 +284,8 @@ fn process_job(
                 "resource_limit"
             } else if message.starts_with("artifact_hash_mismatch") {
                 "artifact_hash_mismatch"
+            } else if message.starts_with("executor_hash_mismatch") {
+                "executor_hash_mismatch"
             } else {
                 "executor_failed"
             };
@@ -361,6 +363,8 @@ struct EvalConfig {
     seed: u64,
     model_config_sha256: String,
     tokenizer_sha256: String,
+    #[serde(default)]
+    executor_sha256: std::collections::HashMap<String, String>,
     dataset_manifest_sha256: String,
     dataset_shards: Vec<EvalShard>,
 }
@@ -399,6 +403,104 @@ fn default_eval_bin() -> Result<PathBuf> {
         .parent()
         .map(|parent| parent.join(name))
         .unwrap_or_else(|| PathBuf::from(name)))
+}
+
+struct JobHandle(#[allow(dead_code)] Option<isize>);
+
+impl Drop for JobHandle {
+    fn drop(&mut self) {
+        #[cfg(windows)]
+        if let Some(handle) = self.0 {
+            unsafe {
+                windows_sys::Win32::Foundation::CloseHandle(handle as _);
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+fn spawn_limited(
+    command: &mut ProcessCommand,
+    limits: &jeff_compute_protocol::Limits,
+) -> Result<(std::process::Child, JobHandle)> {
+    use std::os::unix::process::CommandExt;
+    if limits.ram_mb > 0 {
+        let bytes = limits.ram_mb.saturating_mul(1024 * 1024) as libc::rlim_t;
+        unsafe {
+            command.pre_exec(move || {
+                let limit = libc::rlimit {
+                    rlim_cur: bytes,
+                    rlim_max: bytes,
+                };
+                if libc::setrlimit(libc::RLIMIT_AS, &limit) != 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+    }
+    let child = command.spawn().context("starting executor")?;
+    Ok((child, JobHandle(None)))
+}
+
+#[cfg(windows)]
+fn spawn_limited(
+    command: &mut ProcessCommand,
+    limits: &jeff_compute_protocol::Limits,
+) -> Result<(std::process::Child, JobHandle)> {
+    let child = command.spawn().context("starting executor")?;
+    let handle = attach_windows_job(&child, limits.ram_mb)?;
+    Ok((child, handle))
+}
+
+#[cfg(not(any(unix, windows)))]
+fn spawn_limited(
+    command: &mut ProcessCommand,
+    _limits: &jeff_compute_protocol::Limits,
+) -> Result<(std::process::Child, JobHandle)> {
+    let child = command.spawn().context("starting executor")?;
+    Ok((child, JobHandle(None)))
+}
+
+#[cfg(windows)]
+fn attach_windows_job(child: &std::process::Child, ram_mb: u64) -> Result<JobHandle> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+        SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        JOB_OBJECT_LIMIT_PROCESS_MEMORY,
+    };
+
+    if ram_mb == 0 {
+        return Ok(JobHandle(None));
+    }
+    unsafe {
+        let job: HANDLE = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+        if job.is_null() {
+            bail!("CreateJobObject failed");
+        }
+        let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY;
+        info.ProcessMemoryLimit = ram_mb.saturating_mul(1024 * 1024) as usize;
+        let size = std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32;
+        if SetInformationJobObject(
+            job,
+            JobObjectExtendedLimitInformation,
+            &info as *const _ as *const core::ffi::c_void,
+            size,
+        ) == 0
+        {
+            CloseHandle(job);
+            bail!("SetInformationJobObject failed");
+        }
+        let process = child.as_raw_handle() as HANDLE;
+        if AssignProcessToJobObject(job, process) == 0 {
+            CloseHandle(job);
+            bail!("AssignProcessToJobObject failed");
+        }
+        Ok(JobHandle(Some(job as isize)))
+    }
 }
 
 fn fetch_artifact(
@@ -452,6 +554,12 @@ fn run_eval(
     let model_ref = manifest.model.as_ref().context("eval manifest has no model")?;
     let config: EvalConfig =
         serde_json::from_value(manifest.config.clone()).context("invalid eval config")?;
+    if let Some(expected) = config.executor_sha256.get(std::env::consts::OS) {
+        let actual = sha256_file(eval_bin)?;
+        if &actual != expected {
+            bail!("executor_hash_mismatch");
+        }
+    }
     if config.windows == 0 || config.windows > 20_000 {
         bail!("invalid eval window count");
     }
@@ -536,8 +644,7 @@ fn run_eval(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
-    let mut child = command
-        .spawn()
+    let (mut child, _job) = spawn_limited(&mut command, &manifest.limits)
         .with_context(|| format!("starting {}", eval_bin.display()))?;
     let wall = Duration::from_secs(manifest.limits.wall_sec.max(1));
     let status = match child.wait_timeout(wall)? {
@@ -892,6 +999,21 @@ fn sha256_hex(data: &[u8]) -> String {
     hex(&Sha256::digest(data))
 }
 
+fn sha256_file(path: &Path) -> Result<String> {
+    let mut file = std::fs::File::open(path)
+        .with_context(|| format!("reading {}", path.display()))?;
+    let mut hasher = Sha256::new();
+    let mut buffer = [0u8; 64 * 1024];
+    loop {
+        let read = file.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+    Ok(hex(&hasher.finalize()))
+}
+
 fn hex(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len() * 2);
     for byte in bytes {
@@ -922,6 +1044,14 @@ mod tests {
         let loaded = load_state(&path).unwrap();
         assert_eq!(loaded.worker_id, "w1");
         assert_eq!(loaded.coordinator, "http://127.0.0.1:8090");
+    }
+
+    #[test]
+    fn sha256_file_matches_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("blob");
+        std::fs::write(&path, b"hello").unwrap();
+        assert_eq!(sha256_file(&path).unwrap(), sha256_hex(b"hello"));
     }
 
     #[test]

@@ -1152,6 +1152,7 @@ dependencies = [
  "clap",
  "ed25519-dalek",
  "jeff-compute-protocol",
+ "libc",
  "rand_core 0.6.4",
  "serde",
  "serde_json",
@@ -1160,6 +1161,7 @@ dependencies = [
  "tempfile",
  "ureq",
  "wait-timeout",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

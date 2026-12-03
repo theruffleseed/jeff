@@ -44,8 +44,9 @@ be signed before that changes.
 | Worker manifest checks | Signature, version, expiry, job type, job id match | `process_job` |
 | Artifact integrity | Files named by SHA-256; worker re-hashes every download; hash in signed manifest | `fetch_artifact`, `worker_artifact` |
 | Result envelope | Worker validates `schema`, `split`, and `model_sha256` before upload | `run_eval` |
+| Executor integrity | Signed manifest carries `executor_sha256`; worker hashes `jeff-eval` before launch and rejects on mismatch | `run_eval`, `sync_artifacts.py` |
 | No shell | Executor invoked directly with fixed args, stdin null | `ProcessCommand` in `run_eval` |
-| Resource limits (partial) | Wall clock enforced (kill); disk cap checked before execution; CPU passed as `RAYON_NUM_THREADS` | `run_eval` |
+| Resource limits | Wall clock enforced (kill); RAM enforced (`setrlimit`/Job Object); disk cap checked before execution; CPU passed as `RAYON_NUM_THREADS` | `spawn_limited`, `run_eval` |
 | Job sandbox | Per-job directory under the worker state root; artifacts copied in | `run_eval` |
 | Duplicate results | Unique attempt/result constraints; duplicate uploads recorded once | `submit_result` / `end_to_end_pilot_flow` |
 | Audit trail | Auth, admin, worker, job, and verification events with actor and target | `audit_logs`, admin console |
@@ -60,20 +61,24 @@ be signed before that changes.
 
 Severity reflects risk to a closed 5-10 contributor pilot.
 
+### Addressed since the first draft
+
+1. **Hard RAM enforcement** - done. Linux uses `RLIMIT_AS` via `pre_exec`;
+   Windows assigns the executor to a Job Object with
+   `JOB_OBJECT_LIMIT_PROCESS_MEMORY`. Both are set from `limits.ram_mb`.
+2. **Executor integrity** - done. `sync_artifacts.py` pins the `jeff-eval`
+   SHA-256 in the catalog; the coordinator puts it in the signed manifest; the
+   worker hashes the binary before launch and rejects a mismatch
+   (`executor_hash_mismatch`).
+3. **Request rate limiting** - done for the pilot limits: pairing 5/hour/user,
+   poll 120/min/worker, heartbeat 4/min/worker, result 30/hour/worker, other
+   worker calls 600/min/worker, and admin mutations 60/hour/admin.
+
 ### Blockers (recommend closing before enabling workers)
 
-1. **Hard RAM enforcement is missing.** The worker enforces wall clock and disk
-   only. A buggy or malicious executor can exhaust worker memory. *Severity:
-   high.* Fix: `setrlimit`/cgroup on Linux, Job Object on Windows.
-2. **Executors are not signature-verified.** The worker runs a sibling
-   `jeff-eval` binary with no bundle hash or signature. *Severity: high.* Fix:
-   sign the executor and verify its SHA-256/signature before launch.
-3. **No temporary-password flow.** The security model says admin-created
+4. **No temporary-password flow.** The security model says admin-created
    accounts use a one-time password and must change it at first login. There is
    no change-password endpoint and no forced rotation. *Severity: medium.*
-4. **Rate limiting is login-only.** Pairing, poll, heartbeat, result upload,
-   and admin actions have no limits. *Severity: medium.* Fix: the table in the
-   security model.
 5. **Verification is manual.** An admin clicks Verify. There is no redundant
    execution, tolerance check, or sampled re-run. *Severity: medium.* The
    deterministic eval makes automated comparison feasible; wire it before
@@ -108,7 +113,7 @@ These are inherent and accepted for a closed pilot, per the security model:
 | # | Item | Owner decision |
 |---|---|---|
 | 1 | Review this document and the threat model | |
-| 2 | Accept, or require fixes for, the five blockers in section 3 | |
+| 2 | Accept, or require fixes for, the blockers in section 3 | |
 | 3 | Confirm the pilot is closed (no public registration, invited users only) | |
 | 4 | Confirm recognition-only (no payments/tokens/crypto) | |
 | 5 | Approve enabling worker execution for the pilot | |
@@ -118,7 +123,7 @@ Signature: ____________________  Date: ____________
 
 ## 6. Recommendation
 
-Do not enable worker execution until blockers 1, 2, and 3 are closed, and
-blockers 4 and 5 have a documented decision (implement now, or accept the risk
-for a small closed pilot). Blockers 1 and 2 are the highest value and are the
-next engineering work items.
+Hard RAM enforcement, executor integrity, and rate limiting are closed. Before
+enabling worker execution, close blocker 4 (temporary-password flow) and make a
+documented decision on blocker 5 (automated verification: implement now, or
+accept manual verification for a small closed pilot).

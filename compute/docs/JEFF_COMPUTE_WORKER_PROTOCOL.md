@@ -268,7 +268,10 @@ Pilot status:
 - RAM: not yet hard-enforced. This is a blocker for opening the pilot.
 
 The `eval.v1` executor is `jeff-eval`, looked up next to the worker binary or
-set with `--eval-bin`. It is invoked directly, never through a shell.
+set with `--eval-bin`. It is invoked directly, never through a shell. When the
+signed manifest carries an `executor_sha256` map, the worker looks up its own
+platform, hashes the binary before launch, and rejects the job on mismatch
+(`executor_hash_mismatch`).
 
 ## 9. Progress and cancellation
 

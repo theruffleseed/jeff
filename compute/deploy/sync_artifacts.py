@@ -60,6 +60,20 @@ def main() -> None:
     parser.add_argument("--out", default=Path("data/artifacts"), type=Path)
     parser.add_argument("--splits", default="validation,test")
     parser.add_argument("--model-id", default="jeff-v3")
+    parser.add_argument(
+        "--executor",
+        action="append",
+        default=[],
+        metavar="PLATFORM=PATH",
+        help="pin a jeff-eval binary per platform, e.g. linux=dist/linux/jeff-eval",
+    )
+    parser.add_argument(
+        "--executor-hash",
+        action="append",
+        default=[],
+        metavar="PLATFORM=SHA256",
+        help="pin an executor hash directly when the binary is not present",
+    )
     args = parser.parse_args()
 
     out = args.out
@@ -77,8 +91,31 @@ def main() -> None:
         "model_sha256": store(model, out),
         "config_sha256": store(config, out),
         "tokenizer_sha256": store(tokenizer, out),
+        "executor_sha256": {},
         "splits": {},
     }
+
+    for item in args.executor:
+        if "=" not in item:
+            raise SystemExit(f"--executor must be PLATFORM=PATH, got {item!r}")
+        platform, path = item.split("=", 1)
+        platform = platform.strip().lower()
+        if platform not in {"linux", "windows", "macos"}:
+            raise SystemExit(f"unsupported executor platform: {platform}")
+        executor = Path(path)
+        if not executor.exists():
+            raise SystemExit(f"missing executor: {executor}")
+        catalog["executor_sha256"][platform] = sha256_file(executor)
+
+    for item in args.executor_hash:
+        if "=" not in item:
+            raise SystemExit(f"--executor-hash must be PLATFORM=SHA256, got {item!r}")
+        platform, digest = item.split("=", 1)
+        platform = platform.strip().lower()
+        digest = digest.strip().lower()
+        if len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
+            raise SystemExit(f"invalid SHA-256 for {platform}: {digest!r}")
+        catalog["executor_sha256"][platform] = digest
 
     for split in [item.strip() for item in args.splits.split(",") if item.strip()]:
         split_dir = args.data / split
@@ -94,6 +131,7 @@ def main() -> None:
     print(f"artifacts: {out}")
     print(f"catalog:   {catalog_path}")
     print(f"model:     {catalog['model_sha256']}")
+    print(f"executor:  {catalog['executor_sha256']}")
     for split, record in catalog["splits"].items():
         shards = ", ".join(shard["name"] for shard in record["shards"])
         print(f"{split}: {record['manifest_sha256']} ({shards})")

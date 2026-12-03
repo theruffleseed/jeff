@@ -23,6 +23,7 @@ pub struct AppState {
     pub key_id: String,
     pub secure_cookies: bool,
     pub login_limiter: RateLimiter,
+    pub action_limiter: RateLimiter,
 }
 
 impl AppState {
@@ -42,6 +43,7 @@ impl AppState {
             key_id,
             secure_cookies,
             login_limiter: RateLimiter::default(),
+            action_limiter: RateLimiter::default(),
         }
     }
 
