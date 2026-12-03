@@ -77,10 +77,11 @@ def build_status(run_dir: Path, max_steps: int, training: bool, tokens_per_step:
     tokens = int(log.get("tokens_processed") or 0)
     done = summary is not None
 
+    target_tokens = int(max_steps * tokens_per_step)
     eta = None
-    if not done and step > 0 and elapsed > 0:
-        steps_per_sec = (step + 1) / elapsed
-        eta = max(0, int((max_steps - step) / steps_per_sec))
+    if not done and tps > 0 and tokens > 0:
+        # works across resumes: remaining work / measured throughput
+        eta = max(0, int((target_tokens - tokens) / tps))
 
     return {
         "run": run_dir.name,
@@ -89,7 +90,7 @@ def build_status(run_dir: Path, max_steps: int, training: bool, tokens_per_step:
         "max_steps": max_steps,
         "progress": round(min(1.0, step / max_steps), 4) if max_steps else None,
         "tokens_processed": tokens,
-        "target_tokens": int(max_steps * tokens_per_step),
+        "target_tokens": target_tokens,
         "tokens_per_sec": round(tps, 1),
         "elapsed_sec": round(elapsed, 1),
         "eta_sec": eta,
@@ -132,6 +133,8 @@ def main():
                    help="micro_batch_size × context × grad_accum_steps")
     ap.add_argument("--interval", type=int, default=10)
     ap.add_argument("--once", action="store_true")
+    ap.add_argument("--local-only", action="store_true",
+                    help="write local status without uploading (for training on the dashboard host)")
     args = ap.parse_args()
 
     run_dir = Path(args.run_dir)
@@ -146,9 +149,17 @@ def main():
         ).returncode == 0
 
         status = build_status(run_dir, args.max_steps, training, args.tokens_per_step)
-        local_out.write_text(json.dumps(status, indent=2))
+        payload = json.dumps(status, indent=2)
+        local_out.write_text(payload)
 
-        ok = publish(args.ssh_key, args.remote, args.remote_path, local_out)
+        if args.local_only:
+            # Training and the dashboard share this host; no SCP needed.
+            destination = Path(args.remote_path)
+            if destination != local_out:
+                destination.write_text(payload)
+            ok = True
+        else:
+            ok = publish(args.ssh_key, args.remote, args.remote_path, local_out)
         if ok:
             failures = 0
         else:

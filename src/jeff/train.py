@@ -286,7 +286,11 @@ def train(
             save_checkpoint(
                 model, optimizer, step, config,
                 output_dir / f"checkpoint_{step:06d}.pt",
-                extra={"tokens_processed": tokens_processed},
+                extra={
+                    "tokens_processed": tokens_processed,
+                    "val_loss": best_val_loss if best_val_loss != float("inf") else None,
+                    "val_bpb": best_val_bpb if best_val_bpb != float("inf") else None,
+                },
             )
 
         log_file.write(json.dumps(log_entry) + "\n")
