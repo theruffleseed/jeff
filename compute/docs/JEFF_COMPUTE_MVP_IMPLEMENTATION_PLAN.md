@@ -145,6 +145,12 @@ Acceptance:
 - Pause and resume work.
 - No access outside the job directory in tests.
 
+Status: pairing, signed polling, artifact download, benchmark execution, and
+`eval.v1` execution work end to end. The worker enforces wall clock and disk
+limits, passes CPU and memory hints, and validates the result envelope. Hard
+RAM enforcement, pause/resume, crash recovery, and cross-platform packaging are
+pending.
+
 macOS is added after Windows and Linux pass.
 
 ## 8. Phase 5 — Workloads
@@ -160,8 +166,8 @@ macOS is added after Windows and Linux pass.
 - Outputs loss, perplexity, BPB, tokens, and sample digest.
 - Reference records are in `compute/fixtures/`.
 - Status: executor complete and verified against the Python audit (BPB delta
-  below 1e-5 on validation and test). Worker artifact download and job
-  integration are pending.
+  below 1e-5 on validation and test). The worker downloads the artifacts and
+  runs the executor end to end.
 
 ### `hparam.v1`
 - Signed Python bundle with pinned wheels.

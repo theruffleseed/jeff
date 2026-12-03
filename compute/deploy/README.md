@@ -55,6 +55,22 @@ runuser -u jeffcompute -- /home/jeffcompute/compute/bin/jeff-compute-admin init 
   --username owner
 ```
 
+## Sync evaluation artifacts
+
+The `eval.v1` workload needs the model export and tokenized dataset in the
+coordinator's content-addressed store. Copy `sync_artifacts.py` results to the
+VPS, or run the script there against the release:
+
+```bash
+runuser -u jeffcompute -- python3 /home/jeffcompute/compute/deploy/sync_artifacts.py \
+  --release /home/jeffcompute/release_v3 \
+  --data /home/jeffcompute/wikitext103_full \
+  --out /home/jeffcompute/compute/data/artifacts
+```
+
+If the catalog is missing, `POST /api/admin/jobs/eval` returns
+`503 artifacts_not_ready`.
+
 Then add contributors manually:
 
 ```bash

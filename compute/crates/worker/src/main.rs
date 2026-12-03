@@ -4,8 +4,9 @@
 //! and result upload. The worker never listens on a port and never runs a
 //! shell command from the coordinator.
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::Command as ProcessCommand;
+use std::process::{Command as ProcessCommand, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{bail, Context, Result};
@@ -18,6 +19,7 @@ use rand_core::{OsRng, RngCore};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+use wait_timeout::ChildExt;
 
 #[derive(Parser)]
 #[command(name = "jeff-worker", version, about = "Jeff Compute worker")]
@@ -48,6 +50,9 @@ enum Command {
         /// Poll once, then exit.
         #[arg(long)]
         once: bool,
+        /// Path to the jeff-eval executor (defaults to a sibling binary).
+        #[arg(long)]
+        eval_bin: Option<PathBuf>,
     },
     /// Show the local worker identity.
     Status,
@@ -75,7 +80,11 @@ fn main() -> Result<()> {
             coordinator,
             name,
         } => pair(&state_path, &code, &coordinator, name),
-        Command::Run { interval, once } => run(&state_path, interval, once),
+        Command::Run {
+            interval,
+            once,
+            eval_bin,
+        } => run(&state_path, interval, once, eval_bin),
         Command::Status => status(&state_path),
     }
 }
@@ -133,11 +142,26 @@ fn pair(state_path: &Path, code: &str, coordinator: &str, name: Option<String>) 
     Ok(())
 }
 
-fn run(state_path: &Path, interval: u64, once: bool) -> Result<()> {
+fn run(state_path: &Path, interval: u64, once: bool, eval_bin: Option<PathBuf>) -> Result<()> {
     let state = load_state(state_path)?;
     let key = load_key(&state)?;
     let agent = agent();
-    let poll_body = json!({"capabilities": ["benchmark.v1"]});
+    let eval_bin = match eval_bin {
+        Some(path) => path,
+        None => default_eval_bin()?,
+    };
+    if !eval_bin.exists() {
+        eprintln!(
+            "warning: eval executor not found at {}; eval.v1 jobs will be rejected",
+            eval_bin.display()
+        );
+    }
+    let capabilities = if eval_bin.exists() {
+        json!(["benchmark.v1", "eval.v1"])
+    } else {
+        json!(["benchmark.v1"])
+    };
+    let poll_body = json!({"capabilities": capabilities});
 
     loop {
         if let Err(error) = heartbeat(&agent, &state, &key, None) {
@@ -146,7 +170,7 @@ fn run(state_path: &Path, interval: u64, once: bool) -> Result<()> {
 
         match poll(&agent, &state, &key, &poll_body) {
             Ok(Some(job)) => {
-                if let Err(error) = process_job(&agent, &state, &key, job) {
+                if let Err(error) = process_job(&agent, &state, &key, job, &eval_bin, state_path) {
                     eprintln!("job failed: {error}");
                 }
                 if once {
@@ -203,7 +227,14 @@ fn poll(agent: &ureq::Agent, state: &State, key: &SigningKey, body: &Value) -> R
     ))
 }
 
-fn process_job(agent: &ureq::Agent, state: &State, key: &SigningKey, job: Job) -> Result<()> {
+fn process_job(
+    agent: &ureq::Agent,
+    state: &State,
+    key: &SigningKey,
+    job: Job,
+    eval_bin: &Path,
+    state_path: &Path,
+) -> Result<()> {
     let manifest: Manifest =
         serde_json::from_value(job.manifest.clone()).context("invalid manifest")?;
     let coordinator_key = load_coordinator_key(state)?;
@@ -233,6 +264,7 @@ fn process_job(agent: &ureq::Agent, state: &State, key: &SigningKey, job: Job) -
 
     let metrics = match manifest.job_type.as_str() {
         "benchmark.v1" => run_benchmark(&manifest, state),
+        "eval.v1" => run_eval(agent, state, key, &manifest, &job, eval_bin, state_path),
         other => {
             let _ = reject(agent, state, key, &job, "unsupported_job_type");
             bail!("unsupported job type: {other}");
@@ -247,7 +279,15 @@ fn process_job(agent: &ureq::Agent, state: &State, key: &SigningKey, job: Job) -
             Ok(())
         }
         Err(error) => {
-            let _ = reject(agent, state, key, &job, "executor_failed");
+            let message = error.to_string();
+            let reason = if message.starts_with("resource_limit") {
+                "resource_limit"
+            } else if message.starts_with("artifact_hash_mismatch") {
+                "artifact_hash_mismatch"
+            } else {
+                "executor_failed"
+            };
+            let _ = reject(agent, state, key, &job, reason);
             Err(error)
         }
     }
@@ -303,6 +343,243 @@ fn run_benchmark(manifest: &Manifest, state: &State) -> Result<Value> {
         "duration_sec": duration,
         "hardware_fingerprint": state.hardware_fingerprint,
     }))
+}
+
+#[derive(Debug, Deserialize)]
+struct EvalShard {
+    name: String,
+    sha256: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct EvalConfig {
+    split: String,
+    windows: usize,
+    #[serde(default = "default_eval_batch_size")]
+    batch_size: usize,
+    #[serde(default)]
+    seed: u64,
+    model_config_sha256: String,
+    tokenizer_sha256: String,
+    dataset_manifest_sha256: String,
+    dataset_shards: Vec<EvalShard>,
+}
+
+fn default_eval_batch_size() -> usize {
+    8
+}
+
+fn is_sha256(value: &str) -> bool {
+    value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+fn is_safe_shard_name(name: &str) -> bool {
+    !name.is_empty()
+        && name != "."
+        && name != ".."
+        && !name.contains('/')
+        && !name.contains('\\')
+}
+
+fn state_dir(state_path: &Path) -> PathBuf {
+    state_path
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+fn default_eval_bin() -> Result<PathBuf> {
+    let exe = std::env::current_exe().context("locating worker binary")?;
+    let name = if cfg!(windows) {
+        "jeff-eval.exe"
+    } else {
+        "jeff-eval"
+    };
+    Ok(exe
+        .parent()
+        .map(|parent| parent.join(name))
+        .unwrap_or_else(|| PathBuf::from(name)))
+}
+
+fn fetch_artifact(
+    agent: &ureq::Agent,
+    state: &State,
+    key: &SigningKey,
+    sha256: &str,
+    state_path: &Path,
+) -> Result<PathBuf> {
+    if !is_sha256(sha256) {
+        bail!("invalid artifact hash");
+    }
+    let dir = state_dir(state_path).join("cache").join("artifacts");
+    std::fs::create_dir_all(&dir)?;
+    let path = dir.join(sha256);
+    if path.exists() {
+        let bytes = std::fs::read(&path)?;
+        if sha256_hex(&bytes) == sha256 {
+            return Ok(path);
+        }
+        std::fs::remove_file(&path)?;
+    }
+
+    let bytes = signed_get(
+        agent,
+        state,
+        key,
+        &format!("/api/worker/artifacts/{sha256}"),
+    )?;
+    if sha256_hex(&bytes) != sha256 {
+        bail!("artifact_hash_mismatch");
+    }
+    let temporary = dir.join(format!("{sha256}.tmp"));
+    std::fs::write(&temporary, &bytes)?;
+    std::fs::rename(&temporary, &path)?;
+    Ok(path)
+}
+
+fn run_eval(
+    agent: &ureq::Agent,
+    state: &State,
+    key: &SigningKey,
+    manifest: &Manifest,
+    job: &Job,
+    eval_bin: &Path,
+    state_path: &Path,
+) -> Result<Value> {
+    if !eval_bin.exists() {
+        bail!("eval executor is not installed");
+    }
+    let model_ref = manifest.model.as_ref().context("eval manifest has no model")?;
+    let config: EvalConfig =
+        serde_json::from_value(manifest.config.clone()).context("invalid eval config")?;
+    if config.windows == 0 || config.windows > 20_000 {
+        bail!("invalid eval window count");
+    }
+    if config.batch_size == 0 || config.batch_size > 64 {
+        bail!("invalid eval batch size");
+    }
+
+    let base = state_dir(state_path);
+    let job_dir = base.join("jobs").join(&job.id);
+    if job_dir.exists() {
+        std::fs::remove_dir_all(&job_dir)?;
+    }
+    let dataset_dir = job_dir.join("dataset");
+    std::fs::create_dir_all(&dataset_dir)?;
+
+    let model_path = fetch_artifact(agent, state, key, &model_ref.artifact_sha256, state_path)?;
+    let config_path = fetch_artifact(agent, state, key, &config.model_config_sha256, state_path)?;
+    let tokenizer_path = fetch_artifact(agent, state, key, &config.tokenizer_sha256, state_path)?;
+    let manifest_path = fetch_artifact(
+        agent,
+        state,
+        key,
+        &config.dataset_manifest_sha256,
+        state_path,
+    )?;
+
+    let dataset_manifest: Value = serde_json::from_slice(&std::fs::read(&manifest_path)?)
+        .context("invalid dataset manifest")?;
+    let declared: Vec<&str> = dataset_manifest["shards"]
+        .as_array()
+        .context("dataset manifest has no shards")?
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    if declared.len() != config.dataset_shards.len() {
+        bail!("dataset shard count does not match the manifest");
+    }
+
+    std::fs::copy(&manifest_path, dataset_dir.join("manifest.json"))?;
+    let mut job_bytes = std::fs::metadata(&manifest_path)?.len();
+    for shard in &config.dataset_shards {
+        if !is_safe_shard_name(&shard.name) || !declared.contains(&shard.name.as_str()) {
+            bail!("invalid dataset shard name");
+        }
+        let cached = fetch_artifact(agent, state, key, &shard.sha256, state_path)?;
+        job_bytes += std::fs::metadata(&cached)?.len();
+        std::fs::copy(&cached, dataset_dir.join(&shard.name))?;
+    }
+
+    let disk_cap = manifest.limits.disk_mb.saturating_mul(1024 * 1024);
+    if disk_cap > 0 && job_bytes > disk_cap {
+        let _ = std::fs::remove_dir_all(&job_dir);
+        bail!("resource_limit: disk");
+    }
+
+    let result_path = job_dir.join("result.json");
+    let mut command = ProcessCommand::new(eval_bin);
+    command
+        .arg("--model")
+        .arg(&model_path)
+        .arg("--config")
+        .arg(&config_path)
+        .arg("--tokenizer")
+        .arg(&tokenizer_path)
+        .arg("--dataset")
+        .arg(&dataset_dir)
+        .arg("--split")
+        .arg(&config.split)
+        .arg("--windows")
+        .arg(config.windows.to_string())
+        .arg("--batch-size")
+        .arg(config.batch_size.to_string())
+        .arg("--seed")
+        .arg(config.seed.to_string())
+        .arg("--output")
+        .arg(&result_path)
+        .env(
+            "RAYON_NUM_THREADS",
+            manifest.limits.cpu_cores.max(1).to_string(),
+        )
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    let mut child = command
+        .spawn()
+        .with_context(|| format!("starting {}", eval_bin.display()))?;
+    let wall = Duration::from_secs(manifest.limits.wall_sec.max(1));
+    let status = match child.wait_timeout(wall)? {
+        Some(status) => status,
+        None => {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = std::fs::remove_dir_all(&job_dir);
+            bail!("resource_limit: wall clock");
+        }
+    };
+    let output = child.wait_with_output()?;
+    if !status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let _ = std::fs::remove_dir_all(&job_dir);
+        bail!(
+            "executor_failed: eval exited with {}: {}",
+            status.code().unwrap_or(-1),
+            stderr.chars().take(2000).collect::<String>()
+        );
+    }
+
+    let bytes = std::fs::read(&result_path).context("eval did not write result.json")?;
+    if bytes.len() > 1_048_576 {
+        let _ = std::fs::remove_dir_all(&job_dir);
+        bail!("executor_failed: result exceeds the output cap");
+    }
+    let result: Value = serde_json::from_slice(&bytes).context("result.json is not valid JSON")?;
+    if result["schema"] != "eval-result.v1" {
+        let _ = std::fs::remove_dir_all(&job_dir);
+        bail!("executor_failed: unexpected result schema");
+    }
+    if result["split"] != config.split {
+        let _ = std::fs::remove_dir_all(&job_dir);
+        bail!("executor_failed: result split does not match the job");
+    }
+    if result["model_sha256"] != model_ref.artifact_sha256 {
+        let _ = std::fs::remove_dir_all(&job_dir);
+        bail!("executor_failed: result model hash does not match the job");
+    }
+    let _ = std::fs::remove_dir_all(&job_dir);
+    Ok(result)
 }
 
 fn accept(agent: &ureq::Agent, state: &State, key: &SigningKey, job: &Job) -> Result<()> {
@@ -379,6 +656,48 @@ fn heartbeat(
     };
     signed_post(agent, state, key, "/api/worker/heartbeat", &body)?;
     Ok(())
+}
+
+fn signed_get(
+    agent: &ureq::Agent,
+    state: &State,
+    key: &SigningKey,
+    path: &str,
+) -> Result<Vec<u8>> {
+    let timestamp = now().to_string();
+    let nonce = random_token_hex();
+    let message = format!(
+        "GET\n{path}\n{}\n{timestamp}\n{nonce}",
+        sha256_hex(b"")
+    );
+    let signature = B64.encode(key.sign(message.as_bytes()).to_bytes());
+    let url = format!("{}{}", state.coordinator, path);
+
+    let response = match agent
+        .get(&url)
+        .set("X-Jeff-Worker", &state.worker_id)
+        .set("X-Jeff-Timestamp", &timestamp)
+        .set("X-Jeff-Nonce", &nonce)
+        .set("X-Jeff-Signature", &signature)
+        .call()
+    {
+        Ok(response) => response,
+        Err(ureq::Error::Status(status, response)) => {
+            let body = response.into_string().unwrap_or_default();
+            bail!("coordinator returned {status}: {body}")
+        }
+        Err(error) => bail!("request failed: {error}"),
+    };
+
+    let mut bytes = Vec::new();
+    response
+        .into_reader()
+        .take(256 * 1024 * 1024 + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > 256 * 1024 * 1024 {
+        bail!("artifact exceeds the worker download cap");
+    }
+    Ok(bytes)
 }
 
 fn signed_post(

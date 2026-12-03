@@ -259,6 +259,17 @@ The manifest declares limits; the worker enforces the lower of the manifest limi
 
 On limit violation, the worker kills the process tree, marks the attempt failed, and reports the reason. No contribution is credited.
 
+Pilot status:
+
+- Wall clock: enforced. The worker kills `jeff-eval` after `limits.wall_sec`.
+- Disk: enforced. The worker checks the downloaded inputs against
+  `limits.disk_mb` before execution.
+- CPU: soft. The worker sets `RAYON_NUM_THREADS` from `limits.cpu_cores`.
+- RAM: not yet hard-enforced. This is a blocker for opening the pilot.
+
+The `eval.v1` executor is `jeff-eval`, looked up next to the worker binary or
+set with `--eval-bin`. It is invoked directly, never through a shell.
+
 ## 9. Progress and cancellation
 
 - Progress is a small JSON object (`step`, `total`, optional `message`).

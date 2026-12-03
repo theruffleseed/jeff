@@ -708,25 +708,44 @@
     }
   }
 
+  function syncJobFields() {
+    const evalJob = $("job-type").value === "eval.v1";
+    for (const node of document.querySelectorAll(".benchmark-only")) node.hidden = evalJob;
+    for (const node of document.querySelectorAll(".eval-only")) node.hidden = !evalJob;
+  }
+  $("job-type").addEventListener("change", syncJobFields);
+  syncJobFields();
+
   $("job-form").addEventListener("submit", async (event) => {
     event.preventDefault();
-    const duration = Number($("job-duration").value) || 5;
-    const threads = Number($("job-threads").value) || 2;
-    const cpu = Number($("job-cpu").value) || 2;
-    const ram = Number($("job-ram").value) || 1024;
-    const manifest = {
-      job_type: $("job-type").value,
-      config: { duration_sec: duration, threads },
-      requirements: { cpu_cores: 1, ram_mb: 512, disk_mb: 128 },
-      limits: {
-        wall_sec: duration + 30,
-        cpu_cores: cpu,
-        ram_mb: ram,
-        disk_mb: 512,
-      },
-      outputs: [{ name: "result.json", max_bytes: 1048576, schema: "benchmark-result.v1" }],
-    };
-    const result = await api("./api/admin/jobs", { method: "POST", body: manifest });
+    const type = $("job-type").value;
+    let result;
+    if (type === "eval.v1") {
+      const body = {
+        split: $("job-split").value,
+        windows: Number($("job-windows").value) || 512,
+        batch_size: Number($("job-batch").value) || 8,
+      };
+      result = await api("./api/admin/jobs/eval", { method: "POST", body });
+    } else {
+      const duration = Number($("job-duration").value) || 5;
+      const threads = Number($("job-threads").value) || 2;
+      const cpu = Number($("job-cpu").value) || 2;
+      const ram = Number($("job-ram").value) || 1024;
+      const manifest = {
+        job_type: type,
+        config: { duration_sec: duration, threads },
+        requirements: { cpu_cores: 1, ram_mb: 512, disk_mb: 128 },
+        limits: {
+          wall_sec: duration + 30,
+          cpu_cores: cpu,
+          ram_mb: ram,
+          disk_mb: 512,
+        },
+        outputs: [{ name: "result.json", max_bytes: 1048576, schema: "benchmark-result.v1" }],
+      };
+      result = await api("./api/admin/jobs", { method: "POST", body: manifest });
+    }
     if (!result.ok) {
       notice(errorText(result, "Could not queue the job."), "error");
       return;

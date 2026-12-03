@@ -209,10 +209,19 @@
           <span>Type</span>
           <select id="job-type">
             <option value="benchmark.v1">benchmark.v1</option>
+            <option value="eval.v1">eval.v1</option>
           </select>
         </label>
-        <label class="field"><span>Duration (s)</span><input id="job-duration" type="number" min="1" max="60" value="5"></label>
-        <label class="field"><span>Threads</span><input id="job-threads" type="number" min="1" max="8" value="2"></label>
+        <label class="field benchmark-only"><span>Duration (s)</span><input id="job-duration" type="number" min="1" max="60" value="5"></label>
+        <label class="field benchmark-only"><span>Threads</span><input id="job-threads" type="number" min="1" max="8" value="2"></label>
+        <label class="field eval-only" hidden><span>Split</span>
+          <select id="job-split">
+            <option value="validation">validation</option>
+            <option value="test">test</option>
+          </select>
+        </label>
+        <label class="field eval-only" hidden><span>Windows</span><input id="job-windows" type="number" min="1" max="20000" value="512"></label>
+        <label class="field eval-only" hidden><span>Batch</span><input id="job-batch" type="number" min="1" max="64" value="8"></label>
         <label class="field"><span>CPU cap</span><input id="job-cpu" type="number" min="1" max="64" value="2"></label>
         <label class="field"><span>RAM MB</span><input id="job-ram" type="number" min="128" value="1024"></label>
         <button class="button" type="submit">Queue job</button>

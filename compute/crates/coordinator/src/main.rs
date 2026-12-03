@@ -24,6 +24,10 @@ struct Args {
     #[arg(long, default_value = "web")]
     web: PathBuf,
 
+    /// Content-addressed artifact directory (files named by SHA-256).
+    #[arg(long, default_value = "data/artifacts")]
+    artifacts: PathBuf,
+
     /// Ed25519 manifest signing key.
     #[arg(long, default_value = "data/coordinator.key")]
     signing_key: PathBuf,
@@ -46,6 +50,7 @@ fn main() -> anyhow::Result<()> {
     let state = Arc::new(AppState::new(
         db,
         args.web,
+        args.artifacts,
         signing_key,
         key_id,
         !args.insecure_cookies,

@@ -18,6 +18,7 @@ use crate::db::Db;
 pub struct AppState {
     pub db: Db,
     pub web_dir: PathBuf,
+    pub artifacts_dir: PathBuf,
     pub signing_key: SigningKey,
     pub key_id: String,
     pub secure_cookies: bool,
@@ -28,6 +29,7 @@ impl AppState {
     pub fn new(
         db: Db,
         web_dir: PathBuf,
+        artifacts_dir: PathBuf,
         signing_key: SigningKey,
         key_id: String,
         secure_cookies: bool,
@@ -35,6 +37,7 @@ impl AppState {
         Self {
             db,
             web_dir,
+            artifacts_dir,
             signing_key,
             key_id,
             secure_cookies,
@@ -121,7 +124,14 @@ impl RateLimiter {
 }
 
 #[cfg(test)]
-pub fn test_state(db: Db, web_dir: PathBuf) -> AppState {
+pub fn test_state(db: Db, web_dir: PathBuf, artifacts_dir: PathBuf) -> AppState {
     let key = SigningKey::generate(&mut OsRng);
-    AppState::new(db, web_dir, key, "coord-test".into(), false)
+    AppState::new(
+        db,
+        web_dir,
+        artifacts_dir,
+        key,
+        "coord-test".into(),
+        false,
+    )
 }

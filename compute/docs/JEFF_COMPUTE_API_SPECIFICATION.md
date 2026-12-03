@@ -152,6 +152,25 @@ All require worker signature authentication unless noted.
 | GET | `/api/worker/artifacts/{sha256}` | Download an approved input artifact |
 | POST | `/api/worker/jobs/{id}/cancel-ack` | Acknowledge cancellation |
 
+The artifact endpoint serves files from the coordinator's content-addressed
+store (`--artifacts`, files named by SHA-256). The store is populated by
+`compute/deploy/sync_artifacts.py`, which also writes `eval_v1.json`. A signed
+GET is used, so the request signature is over `GET`, the path, and the SHA-256
+of the empty body.
+
+### `POST /api/admin/jobs/eval`
+
+Request:
+
+```json
+{ "split": "validation", "windows": 512, "batch_size": 8 }
+```
+
+The coordinator reads `eval_v1.json` from the artifact store, builds and signs
+an `eval.v1` manifest, and queues it. It returns `503 artifacts_not_ready` when
+the catalog is missing or invalid, and `422 unknown_split` for an unknown
+split.
+
 ### `POST /api/worker/register`
 
 ```json
@@ -266,6 +285,7 @@ All require an admin session and are audited.
 | POST | `/api/admin/workers/{id}/revoke` | Revoke |
 | GET | `/api/admin/jobs` | Job queue and history |
 | POST | `/api/admin/jobs` | Create a job from a campaign template |
+| POST | `/api/admin/jobs/eval` | Create an `eval.v1` job from the synced artifact catalog |
 | POST | `/api/admin/jobs/{id}/cancel` | Cancel |
 | GET | `/api/admin/jobs/{id}` | Manifest, attempts, results |
 | POST | `/api/admin/jobs/{id}/verify` | Trigger or override verification |

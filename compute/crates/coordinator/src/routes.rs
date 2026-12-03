@@ -1,11 +1,15 @@
 //! HTTP routes for the pilot coordinator.
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
 use ed25519_dalek::VerifyingKey;
-use jeff_compute_protocol::{rank_for, Manifest, Rank, COMPUTER_SECONDS, RESEARCHER_SECONDS};
+use jeff_compute_protocol::{
+    rank_for, ArtifactRef, Limits, Manifest, OutputSpec, Rank, Requirements, COMPUTER_SECONDS,
+    RESEARCHER_SECONDS,
+};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -67,6 +71,7 @@ pub fn handle(req: &Request, state: &AppState) -> Response {
         ("POST", ["api", "worker", "jobs", job_id, "reject"]) => reject_job(req, state, job_id),
         ("POST", ["api", "worker", "jobs", job_id, "progress"]) => progress_job(req, state, job_id),
         ("POST", ["api", "worker", "jobs", job_id, "result"]) => submit_result(req, state, job_id),
+        ("GET", ["api", "worker", "artifacts", sha256]) => worker_artifact(req, state, sha256),
 
         ("GET", ["api", "admin", "users"]) => admin_list_users(req, state),
         ("POST", ["api", "admin", "users", id, "approve"]) => admin_approve_user(req, state, id),
@@ -82,6 +87,7 @@ pub fn handle(req: &Request, state: &AppState) -> Response {
         ("POST", ["api", "admin", "workers", id, "revoke"]) => admin_revoke_worker(req, state, id),
         ("GET", ["api", "admin", "jobs"]) => admin_list_jobs(req, state),
         ("POST", ["api", "admin", "jobs"]) => admin_create_job(req, state),
+        ("POST", ["api", "admin", "jobs", "eval"]) => admin_create_eval_job(req, state),
         ("POST", ["api", "admin", "jobs", id, "cancel"]) => admin_cancel_job(req, state, id),
         ("POST", ["api", "admin", "jobs", id, "verify"]) => admin_verify_job(req, state, id),
         ("GET", ["api", "admin", "audit"]) => admin_list_audit(req, state),
@@ -888,6 +894,19 @@ fn submit_result(req: &Request, state: &AppState, job_id: &str) -> Response {
     Response::ok_json(json!({"ok": true, "inserted": inserted}))
 }
 
+fn worker_artifact(req: &Request, state: &AppState, sha256: &str) -> Response {
+    if let Err(response) = require_worker(req, state) {
+        return response;
+    }
+    if sha256.len() != 64 || !sha256.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Response::error(404, "not_found", "Artifact not found");
+    }
+    match std::fs::read(state.artifacts_dir.join(sha256)) {
+        Ok(body) => Response::file("application/octet-stream", body),
+        Err(_) => Response::error(404, "not_found", "Artifact not found"),
+    }
+}
+
 fn admin_list_users(req: &Request, state: &AppState) -> Response {
     if let Err(response) = require_admin(req, state) {
         return response;
@@ -1021,10 +1040,19 @@ fn admin_create_job(req: &Request, state: &AppState) -> Response {
         Ok(admin) => admin,
         Err(response) => return response,
     };
-    let mut manifest: Manifest = match req.json() {
+    let manifest: Manifest = match req.json() {
         Ok(manifest) => manifest,
         Err(response) => return response,
     };
+    store_signed_job(&admin, state, req, manifest)
+}
+
+fn store_signed_job(
+    admin: &SessionUser,
+    state: &AppState,
+    req: &Request,
+    mut manifest: Manifest,
+) -> Response {
     let now = auth::now();
     if manifest.job_id.trim().is_empty() {
         manifest.job_id = auth::new_id();
@@ -1085,6 +1113,171 @@ fn admin_create_job(req: &Request, state: &AppState) -> Response {
         "job_id": manifest.job_id,
         "manifest_hash": hash,
     }))
+}
+
+#[derive(Deserialize)]
+struct EvalCatalog {
+    #[serde(default = "default_model_id")]
+    model_id: String,
+    model_sha256: String,
+    config_sha256: String,
+    tokenizer_sha256: String,
+    splits: HashMap<String, EvalSplit>,
+}
+
+fn default_model_id() -> String {
+    "jeff-v3".into()
+}
+
+#[derive(Deserialize)]
+struct EvalSplit {
+    manifest_sha256: String,
+    shards: Vec<EvalShard>,
+}
+
+#[derive(Deserialize)]
+struct EvalShard {
+    name: String,
+    sha256: String,
+}
+
+#[derive(Deserialize)]
+struct EvalJobBody {
+    #[serde(default = "default_eval_split")]
+    split: String,
+    #[serde(default = "default_eval_windows")]
+    windows: usize,
+    #[serde(default = "default_eval_batch_size")]
+    batch_size: usize,
+}
+
+fn default_eval_split() -> String {
+    "validation".into()
+}
+
+fn default_eval_windows() -> usize {
+    512
+}
+
+fn default_eval_batch_size() -> usize {
+    8
+}
+
+fn is_sha256(value: &str) -> bool {
+    value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+fn admin_create_eval_job(req: &Request, state: &AppState) -> Response {
+    let admin = match require_admin(req, state) {
+        Ok(admin) => admin,
+        Err(response) => return response,
+    };
+    let body: EvalJobBody = match req.json() {
+        Ok(body) => body,
+        Err(response) => return response,
+    };
+    if body.windows == 0 || body.windows > 20_000 {
+        return Response::error(422, "invalid_windows", "windows must be between 1 and 20000");
+    }
+    if body.batch_size == 0 || body.batch_size > 64 {
+        return Response::error(
+            422,
+            "invalid_batch_size",
+            "batch_size must be between 1 and 64",
+        );
+    }
+
+    let catalog_path = state.artifacts_dir.join("eval_v1.json");
+    let catalog_text = match std::fs::read_to_string(&catalog_path) {
+        Ok(text) => text,
+        Err(error) => {
+            tracing::error!(%error, "eval artifact catalog missing");
+            return Response::error(
+                503,
+                "artifacts_not_ready",
+                "Evaluation artifacts have not been synced",
+            );
+        }
+    };
+    let catalog: EvalCatalog = match serde_json::from_str(&catalog_text) {
+        Ok(catalog) => catalog,
+        Err(error) => return internal(error),
+    };
+    let split = match catalog.splits.get(&body.split) {
+        Some(split) => split,
+        None => {
+            return Response::error(422, "unknown_split", "Unknown evaluation split");
+        }
+    };
+
+    let mut hashes = vec![
+        &catalog.model_sha256,
+        &catalog.config_sha256,
+        &catalog.tokenizer_sha256,
+        &split.manifest_sha256,
+    ];
+    hashes.extend(split.shards.iter().map(|shard| &shard.sha256));
+    if hashes.iter().any(|hash| !is_sha256(hash)) {
+        return Response::error(
+            503,
+            "artifacts_not_ready",
+            "Evaluation artifact catalog contains an invalid hash",
+        );
+    }
+
+    let shards: Vec<Value> = split
+        .shards
+        .iter()
+        .map(|shard| json!({"name": shard.name, "sha256": shard.sha256}))
+        .collect();
+    let manifest = Manifest {
+        manifest_version: jeff_compute_protocol::PROTOCOL_VERSION,
+        job_id: auth::new_id(),
+        job_type: "eval.v1".into(),
+        campaign_id: None,
+        created_at: auth::now(),
+        expires_at: auth::now() + 3600,
+        lease_seconds: LEASE_SECS as u64,
+        model: Some(ArtifactRef {
+            id: catalog.model_id.clone(),
+            artifact_sha256: catalog.model_sha256.clone(),
+        }),
+        dataset: Some(ArtifactRef {
+            id: format!("wikitext103-{}", body.split),
+            artifact_sha256: split.manifest_sha256.clone(),
+        }),
+        config: json!({
+            "split": body.split,
+            "windows": body.windows,
+            "batch_size": body.batch_size,
+            "seed": 7,
+            "model_config_sha256": catalog.config_sha256,
+            "tokenizer_sha256": catalog.tokenizer_sha256,
+            "dataset_manifest_sha256": split.manifest_sha256,
+            "dataset_shards": shards,
+        }),
+        requirements: Requirements {
+            cpu_cores: 2,
+            ram_mb: 2048,
+            disk_mb: 1024,
+            ..Default::default()
+        },
+        limits: Limits {
+            wall_sec: 1800,
+            cpu_cores: 4,
+            ram_mb: 4096,
+            disk_mb: 2048,
+            ..Default::default()
+        },
+        outputs: vec![OutputSpec {
+            name: "result.json".into(),
+            max_bytes: 1_048_576,
+            schema: "eval-result.v1".into(),
+        }],
+        key_id: String::new(),
+        signature: None,
+    };
+    store_signed_job(&admin, state, req, manifest)
 }
 
 fn admin_cancel_job(req: &Request, state: &AppState, job_id: &str) -> Response {
@@ -1164,9 +1357,18 @@ mod tests {
         let db = Db::open(dir.path().join("test.db")).unwrap();
         let key = SigningKey::generate(&mut OsRng);
         let web_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web");
+        let artifacts_dir = dir.path().join("artifacts");
+        std::fs::create_dir_all(&artifacts_dir).unwrap();
         (
             dir,
-            AppState::new(db, web_dir, key, "coord-test".into(), false),
+            AppState::new(
+                db,
+                web_dir,
+                artifacts_dir,
+                key,
+                "coord-test".into(),
+                false,
+            ),
         )
     }
 
@@ -1371,6 +1573,34 @@ mod tests {
             .unwrap()
             .to_string();
 
+        let payload = b"artifact-bytes";
+        let artifact_sha = auth::sha256_hex(payload);
+        std::fs::write(state.artifacts_dir.join(&artifact_sha), payload).unwrap();
+        let artifact = call(
+            &state,
+            worker_request(
+                &worker_id,
+                &worker_key,
+                "GET",
+                &format!("/api/worker/artifacts/{artifact_sha}"),
+                "",
+            ),
+        );
+        assert_eq!(artifact.status, 200);
+        assert_eq!(artifact.body, payload);
+        let missing_sha = "0".repeat(64);
+        let missing = call(
+            &state,
+            worker_request(
+                &worker_id,
+                &worker_key,
+                "GET",
+                &format!("/api/worker/artifacts/{missing_sha}"),
+                "",
+            ),
+        );
+        assert_eq!(missing.status, 404);
+
         let job_body = json!({
             "job_type": "benchmark.v1",
             "config": {"duration_sec": 1},
@@ -1546,5 +1776,86 @@ mod tests {
             .find(|job| job.id == second_id)
             .unwrap();
         assert_eq!(second_job.state, "QUEUED");
+    }
+
+    #[test]
+    fn eval_job_uses_synced_catalog() {
+        let (_dir, state) = test_state();
+        state
+            .db
+            .create_user("admin", "admin-password-123", "admin", "approved")
+            .unwrap();
+        let login = call(
+            &state,
+            request(
+                "POST",
+                "/api/login",
+                None,
+                r#"{"username":"admin","password":"admin-password-123"}"#,
+            ),
+        );
+        assert_eq!(login.status, 200);
+        let token = token_from(&login);
+
+        let missing = call(
+            &state,
+            request(
+                "POST",
+                "/api/admin/jobs/eval",
+                Some(&token),
+                r#"{"split":"validation"}"#,
+            ),
+        );
+        assert_eq!(missing.status, 503);
+
+        let sha = "a".repeat(64);
+        let catalog = json!({
+            "model_id": "jeff-v3",
+            "model_sha256": &sha,
+            "config_sha256": &sha,
+            "tokenizer_sha256": &sha,
+            "splits": {
+                "validation": {
+                    "manifest_sha256": &sha,
+                    "shards": [{"name": "shard_0000.bin", "sha256": &sha}]
+                }
+            }
+        });
+        std::fs::write(
+            state.artifacts_dir.join("eval_v1.json"),
+            catalog.to_string(),
+        )
+        .unwrap();
+
+        let created = call(
+            &state,
+            request(
+                "POST",
+                "/api/admin/jobs/eval",
+                Some(&token),
+                r#"{"split":"validation","windows":512,"batch_size":8}"#,
+            ),
+        );
+        assert_eq!(created.status, 200);
+        let job_id = body_json(&created)["job_id"].as_str().unwrap().to_string();
+        let job = state
+            .db
+            .list_jobs()
+            .unwrap()
+            .into_iter()
+            .find(|job| job.id == job_id)
+            .unwrap();
+        assert_eq!(job.job_type, "eval.v1");
+
+        let unknown = call(
+            &state,
+            request(
+                "POST",
+                "/api/admin/jobs/eval",
+                Some(&token),
+                r#"{"split":"nope"}"#,
+            ),
+        );
+        assert_eq!(unknown.status, 422);
     }
 }
