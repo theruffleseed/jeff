@@ -173,6 +173,7 @@ in the worktree (`dirty=true`). The manifest records this state.
 
 ## Promotion
 
-V3 is frozen and audited, not promoted. Promoting it to the live app, starting
-V4, or changing the public model requires explicit owner approval. The live app
-still serves the previously deployed checkpoint.
+V3 is frozen, audited, and promoted with explicit owner approval. The live app
+now serves the final checkpoint as `Jeff-LLM-003`; the promotion is recorded in
+`deploy/RELEASE-003.md`. Starting V4 or changing the model again still requires
+owner approval.

@@ -1,10 +1,9 @@
 # Model Release Record
 
-## Jeff-LLM-003 (baseline_full_v3) - frozen 2026-12-03
+## Jeff-LLM-003 (baseline_full_v3) - promoted 2026-12-03
 
-**Decision:** audited and frozen. **Not promoted.** The live site still serves
-Jeff-LLM-002. Promotion requires an explicit owner decision. No V4 run was
-started.
+**Decision:** owner-approved promotion of the final checkpoint. The live site
+now serves Jeff-LLM-003. No V4 run was started.
 
 ### Identity
 
@@ -88,11 +87,32 @@ validation/test BPB is comparable. See `V1_V2_V3_COMPARISON.md`.
 - Token accounting reconciled: counter 47,095,808 versus canonical 49,152,000,
   a 2,056,192-token (251-step) undercount from the step-400 resume.
 
-### Rollback / promotion note
+### Deployment
 
-Nothing was deployed, so there is nothing to roll back. If the owner later
-approves promotion, follow `deploy/RELEASE-002.md` rollback steps and back up
-the current live model first.
+| Item | Value |
+|---|---|
+| Deployed | 2026-12-03T08:47Z |
+| Server path | `/home/jeff/app/model.safetensors` |
+| Deployed model SHA-256 | `e3e706108c49f5d79de28c547f8dc3b26b4e459a79db17b0ca812cbe58d43aea` (matches the frozen export) |
+| Model name | `Jeff-LLM-003` (service `--model-name`) |
+| Registry | `/home/jeff/app/models.json` current = `baseline-full-v3` |
+| Predecessor backup | `/home/jeff/app/backups/v2-20261203T084702Z/` |
+
+Verification performed on the deployed files: the swapped model hash matches
+the frozen export, the service is active, and the runtime reproduces the
+reference output exactly on prompt `The` for 20 greedy tokens.
+
+### Rollback
+
+```bash
+ssh jeff-vps
+sudo systemctl stop jeff
+cp /home/jeff/app/backups/v2-20261203T084702Z/* /home/jeff/app/
+sudo chown jeff:jeff /home/jeff/app/model.safetensors /home/jeff/app/config.json /home/jeff/app/tokenizer.json /home/jeff/app/models.json
+# restore --model-name Jeff-LLM-002 in /etc/systemd/system/jeff.service if needed
+sudo systemctl daemon-reload
+sudo systemctl start jeff
+```
 
 ### Known limitations
 

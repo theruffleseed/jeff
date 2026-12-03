@@ -1,9 +1,23 @@
 {
-  "current": "baseline-full-v2",
+  "current": "baseline-full-v3",
   "models": [
     {
-      "id": "baseline-full-v2",
+      "id": "baseline-full-v3",
       "status": "live",
+      "run": "baseline_full_v3",
+      "parameters": 5839360,
+      "training_tokens": 49152000,
+      "step": 6000,
+      "tokenizer": "bpe",
+      "checkpoint": "final",
+      "train_bpb": 1.5056,
+      "val_bpb": 1.4731,
+      "test_bpb": 1.4858,
+      "source": "artifacts/release_v3"
+    },
+    {
+      "id": "baseline-full-v2",
+      "status": "archived",
       "run": "baseline_full_v2",
       "parameters": 5839360,
       "training_tokens": 12288000,
