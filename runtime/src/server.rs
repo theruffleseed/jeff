@@ -492,7 +492,8 @@ fn generate_stream(
             "delta": delta,
             "tokens_generated": sent,
             "elapsed_ms": start.elapsed().as_millis(),
-        }).to_string();
+        })
+        .to_string();
         if write_sse(stream, &event).is_err() {
             break;
         }

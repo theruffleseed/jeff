@@ -146,8 +146,10 @@ pub struct TinyTransformer {
 
 impl TinyTransformer {
     pub fn load(config: ModelConfig, vb: VarBuilder) -> Result<Self> {
-        let token_emb = candle_nn::embedding(config.vocab_size, config.d_model, vb.pp("token_emb"))?;
-        let pos_emb = candle_nn::embedding(config.context_length, config.d_model, vb.pp("pos_emb"))?;
+        let token_emb =
+            candle_nn::embedding(config.vocab_size, config.d_model, vb.pp("token_emb"))?;
+        let pos_emb =
+            candle_nn::embedding(config.context_length, config.d_model, vb.pp("pos_emb"))?;
 
         let mut blocks = Vec::with_capacity(config.n_layers);
         for i in 0..config.n_layers {
@@ -205,9 +207,7 @@ impl TinyTransformer {
                 let sorted_indices = logits.arg_sort_last_dim(false)?;
                 let topk_indices = sorted_indices.narrow(1, 0, k)?;
                 let topk_values = logits.gather(&topk_indices, 1)?;
-                let threshold = topk_values
-                    .min(1)?
-                    .broadcast_as(logits.shape())?;
+                let threshold = topk_values.min(1)?.broadcast_as(logits.shape())?;
                 let neg_inf = Tensor::new(f32::NEG_INFINITY, logits.device())?
                     .broadcast_as(logits.shape())?;
                 let mask = logits.ge(&threshold)?;

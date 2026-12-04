@@ -86,13 +86,8 @@ fn main() -> Result<()> {
         .map_err(|e| anyhow::anyhow!("tokenizer load error: {e}"))?;
 
     // Load model weights
-    let vb = unsafe {
-        VarBuilder::from_mmaped_safetensors(
-            &[args.model.clone()],
-            DType::F32,
-            &device,
-        )?
-    };
+    let vb =
+        unsafe { VarBuilder::from_mmaped_safetensors(&[args.model.clone()], DType::F32, &device)? };
     let model = TinyTransformer::load(model_config, vb)?;
 
     // Start HTTP server if requested
@@ -128,7 +123,11 @@ fn main() -> Result<()> {
         &input,
         args.max_tokens,
         args.temperature,
-        if args.top_k > 0 { Some(args.top_k) } else { None },
+        if args.top_k > 0 {
+            Some(args.top_k)
+        } else {
+            None
+        },
     )?;
 
     let output_ids = output.squeeze(0)?.to_vec1::<u32>()?;
