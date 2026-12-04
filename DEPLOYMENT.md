@@ -44,11 +44,14 @@ sudo cat /root/jeff_web_password
 
 | Endpoint | Method | Description |
 |---|---|---|
-| `/` | GET | Browser app (chat + compare) |
+| `/` | GET | Browser app (chat + compare + operational brain) |
+| `/health` | GET | Public liveness JSON (no auth) |
 | `/api/status` | GET | Model name, parameters, context, tokenizer, status |
+| `/api/operational` | GET | Unified operational snapshot (runtime, training, inference, health) |
 | `/api/models` | GET | Model registry (reads `models.json` if present) |
 | `/api/generate` | POST | Generate text (non-streaming) |
 | `/api/generate_stream` | POST | Generate text as Server-Sent Events |
+| `/operational.js` | GET | Operational brain module (state machine + renderer) |
 | `/fonts/*.woff2` | GET | Embedded OpenMono web fonts |
 
 ### Generate request
@@ -92,6 +95,14 @@ scp deploy/models.json jeff-vps:/home/jeff/app/models.json
 ```
 
 The app shows this registry in the sidebar (validation bits/byte per run).
+
+## Operational brain
+
+The sidebar 3D brain reflects real runtime state (idle, thinking, training,
+offline, degraded, error) from `/api/operational` and SSE telemetry. See
+[docs/OPERATIONAL_BRAIN.md](docs/OPERATIONAL_BRAIN.md) for states, priority,
+thresholds, and build/deploy requirements. Frontend changes require a runtime
+rebuild because `web/index.html` and `web/operational.js` are embedded.
 
 ## Asciify background assets
 
