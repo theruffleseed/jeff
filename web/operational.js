@@ -220,7 +220,7 @@
 
   const PALETTE = {
     idle: { signal: "86,129,47", node: "116,124,116", accent: "147,197,114" },
-    inference: { signal: "46,184,114", node: "96,138,118", accent: "126,226,180" },
+    inference: { signal: "242,196,48", node: "150,132,90", accent: "255,226,120" },
     training: { signal: "86,129,47", node: "110,120,110", accent: "147,197,114" },
     starting: { signal: "176,150,60", node: "140,132,110", accent: "200,170,90" },
     recovering: { signal: "176,150,60", node: "140,132,110", accent: "200,170,90" },
@@ -261,6 +261,7 @@
       if (!ctx) return;
       const palette = PALETTE[model.state] || PALETTE.idle;
       const active = model.state === "training" || model.state === "inference";
+      const inference = model.state === "inference";
       const offline = model.state === "offline";
       const energy = offline ? 0 : active ? model.activity : 0.08 + model.activity * 0.2;
 
@@ -313,18 +314,30 @@
       // travelling signals
       const pulseCount = offline
         ? 0
-        : Math.round((active ? 6 + energy * 14 : 2) * (model.state === "training" ? 1.3 : 1));
+        : Math.round(
+            (active ? 6 + energy * 14 : 2) *
+              (model.state === "training" ? 1.3 : 1) *
+              (inference ? 1.7 : 1)
+          );
       for (let p = 0; p < pulseCount; p++) {
-        const speed = 0.00012 + energy * 0.00045;
+        const speed = (0.00012 + energy * 0.00045) * (inference ? 1.6 : 1);
         const progress = reduced ? (p + 0.5) / pulseCount : (time * speed + p / pulseCount) % 1;
         const edge = edges[(p * 37) % edges.length];
         const a = projected[edge[0]];
         const b = projected[edge[1]];
         const x = a.x + (b.x - a.x) * progress;
         const y = a.y + (b.y - a.y) * progress;
+        const radius = inference ? 1.95 : 1.5;
+        if (inference) {
+          // soft halo so the firing reads as a burst rather than a dot
+          ctx.beginPath();
+          ctx.arc(x, y, radius * 2.6, 0, TAU);
+          ctx.fillStyle = `rgba(${palette.accent},0.18)`;
+          ctx.fill();
+        }
         ctx.beginPath();
-        ctx.arc(x, y, 1.5, 0, TAU);
-        ctx.fillStyle = `rgba(${palette.signal},0.85)`;
+        ctx.arc(x, y, radius, 0, TAU);
+        ctx.fillStyle = `rgba(${palette.signal},${inference ? 0.95 : 0.85})`;
         ctx.fill();
       }
 
@@ -346,8 +359,9 @@
         ctx.stroke();
         if (activation > 0.55) {
           ctx.beginPath();
-          ctx.arc(n.x, n.y, radius + 0.8, 0, TAU);
-          ctx.strokeStyle = `rgba(${palette.accent},${(activation * 0.35).toFixed(3)})`;
+          ctx.arc(n.x, n.y, radius + (inference ? 1.4 : 0.8), 0, TAU);
+          ctx.strokeStyle = `rgba(${palette.accent},${(activation * (inference ? 0.55 : 0.35)).toFixed(3)})`;
+          ctx.lineWidth = inference ? 1.1 : 0.8;
           ctx.stroke();
         }
       }

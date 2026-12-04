@@ -209,8 +209,10 @@ test("returns to idle after a completed inference", () => {
 });
 
 test("inference uses a distinct signal colour", () => {
-  assert.notEqual(op.PALETTE.inference.signal, op.PALETTE.idle.signal);
-  assert.notEqual(op.PALETTE.inference.signal, op.PALETTE.training.signal);
+  const inference = op.PALETTE.inference.signal;
+  for (const state of ["idle", "training", "starting", "recovering", "degraded", "error", "offline"]) {
+    assert.notEqual(inference, op.PALETTE[state].signal, `inference must differ from ${state}`);
+  }
 });
 
 test("abnormal states have distinct signal colours", () => {
