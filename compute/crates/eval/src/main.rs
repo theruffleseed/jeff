@@ -99,8 +99,8 @@ impl Dataset {
                 );
             }
             let mut tokens = Vec::with_capacity(bytes.len() / 2);
-            for chunk in bytes.chunks_exact(2) {
-                tokens.push(u16::from_le_bytes([chunk[0], chunk[1]]));
+            for chunk in bytes.as_chunks::<2>().0 {
+                tokens.push(u16::from_le_bytes(*chunk));
             }
             total += tokens.len().saturating_sub(context);
             shards.push(tokens);
@@ -333,29 +333,6 @@ fn evaluate(
     }))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn fixed_indices_matches_numpy_linspace() {
-        assert_eq!(fixed_indices(10, 3), vec![0, 4, 9]);
-        assert_eq!(fixed_indices(100, 4), vec![0, 33, 66, 99]);
-        assert_eq!(fixed_indices(1, 1), vec![0]);
-        assert_eq!(fixed_indices(0, 5), Vec::<usize>::new());
-        assert_eq!(fixed_indices(5, 0), vec![0, 1, 2, 3, 4]);
-        assert_eq!(fixed_indices(5, 10), vec![0, 1, 2, 3, 4]);
-    }
-
-    #[test]
-    fn byte_inverse_maps_space_and_ascii() {
-        let inverse = bytes_to_unicode_inverse();
-        assert_eq!(inverse.get(&'!'), Some(&33));
-        assert_eq!(inverse.get(&'Ġ'), Some(&32));
-        assert_eq!(inverse.len(), 256);
-    }
-}
-
 fn main() -> Result<()> {
     let args = Args::parse();
     let device = Device::Cpu;
@@ -374,8 +351,9 @@ fn main() -> Result<()> {
     let dataset = Dataset::load(&args.dataset, model_config.context_length)?;
     let indices = fixed_indices(dataset.len(), args.windows);
 
-    let vb =
-        unsafe { VarBuilder::from_mmaped_safetensors(&[args.model.clone()], DType::F32, &device)? };
+    let vb = unsafe {
+        VarBuilder::from_mmaped_safetensors(std::slice::from_ref(&args.model), DType::F32, &device)?
+    };
     let model = TinyTransformer::load(model_config, vb)?;
 
     let metrics = evaluate(
@@ -429,4 +407,27 @@ fn main() -> Result<()> {
             .with_context(|| format!("writing {}", path.display()))?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fixed_indices_matches_numpy_linspace() {
+        assert_eq!(fixed_indices(10, 3), vec![0, 4, 9]);
+        assert_eq!(fixed_indices(100, 4), vec![0, 33, 66, 99]);
+        assert_eq!(fixed_indices(1, 1), vec![0]);
+        assert_eq!(fixed_indices(0, 5), Vec::<usize>::new());
+        assert_eq!(fixed_indices(5, 0), vec![0, 1, 2, 3, 4]);
+        assert_eq!(fixed_indices(5, 10), vec![0, 1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn byte_inverse_maps_space_and_ascii() {
+        let inverse = bytes_to_unicode_inverse();
+        assert_eq!(inverse.get(&'!'), Some(&33));
+        assert_eq!(inverse.get(&'Ġ'), Some(&32));
+        assert_eq!(inverse.len(), 256);
+    }
 }
