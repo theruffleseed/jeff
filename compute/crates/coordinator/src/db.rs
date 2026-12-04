@@ -15,7 +15,10 @@ use serde::Serialize;
 
 use crate::auth;
 
-const MIGRATIONS: &[&str] = &[include_str!("../../../migrations/0001_init.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("../../../migrations/0001_init.sql"),
+    include_str!("../../../migrations/0002_password_change.sql"),
+];
 
 pub struct Db {
     conn: Mutex<Connection>,
@@ -37,6 +40,7 @@ pub struct UserAuth {
     pub password_hash: String,
     pub role: String,
     pub status: String,
+    pub must_change_password: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -45,6 +49,7 @@ pub struct SessionUser {
     pub username: String,
     pub role: String,
     pub status: String,
+    pub must_change_password: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -199,12 +204,24 @@ impl Db {
         role: &str,
         status: &str,
     ) -> Result<String> {
+        self.create_user_full(username, password, role, status, false)
+    }
+
+    pub fn create_user_full(
+        &self,
+        username: &str,
+        password: &str,
+        role: &str,
+        status: &str,
+        must_change_password: bool,
+    ) -> Result<String> {
         let id = auth::new_id();
         let hash = auth::hash_password(password)?;
         let conn = self.conn.lock().expect("database mutex poisoned");
         conn.execute(
-            "INSERT INTO users (id, username, password_hash, role, status, created_at, approved_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            "INSERT INTO users
+                (id, username, password_hash, role, status, created_at, approved_at, must_change_password)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             params![
                 id,
                 username,
@@ -216,11 +233,36 @@ impl Db {
                     Some(auth::now())
                 } else {
                     None
-                }
+                },
+                must_change_password as i64,
             ],
         )
         .with_context(|| format!("creating user {username}"))?;
         Ok(id)
+    }
+
+    pub fn set_password(
+        &self,
+        user_id: &str,
+        password: &str,
+        must_change_password: bool,
+    ) -> Result<()> {
+        let hash = auth::hash_password(password)?;
+        let conn = self.conn.lock().expect("database mutex poisoned");
+        let changed = conn.execute(
+            "UPDATE users SET password_hash = ?1, must_change_password = ?2 WHERE id = ?3",
+            params![hash, must_change_password as i64, user_id],
+        )?;
+        if changed == 0 {
+            anyhow::bail!("user not found: {user_id}");
+        }
+        Ok(())
+    }
+
+    pub fn delete_sessions_for_user(&self, user_id: &str) -> Result<()> {
+        let conn = self.conn.lock().expect("database mutex poisoned");
+        conn.execute("DELETE FROM sessions WHERE user_id = ?1", [user_id])?;
+        Ok(())
     }
 
     pub fn approve_user(&self, username: &str) -> Result<()> {
@@ -267,7 +309,7 @@ impl Db {
     pub fn find_user_auth(&self, username: &str) -> Result<Option<UserAuth>> {
         let conn = self.conn.lock().expect("database mutex poisoned");
         conn.query_row(
-            "SELECT id, username, password_hash, role, status
+            "SELECT id, username, password_hash, role, status, must_change_password
              FROM users WHERE username = ?1",
             [username],
             |row| {
@@ -277,6 +319,7 @@ impl Db {
                     password_hash: row.get(2)?,
                     role: row.get(3)?,
                     status: row.get(4)?,
+                    must_change_password: row.get::<_, i64>(5)? != 0,
                 })
             },
         )
@@ -303,7 +346,7 @@ impl Db {
     pub fn session_user(&self, token_hash: &str, now: i64) -> Result<Option<SessionUser>> {
         let conn = self.conn.lock().expect("database mutex poisoned");
         conn.query_row(
-            "SELECT u.id, u.username, u.role, u.status
+            "SELECT u.id, u.username, u.role, u.status, u.must_change_password
              FROM sessions s JOIN users u ON u.id = s.user_id
              WHERE s.token_hash = ?1 AND s.expires_at > ?2
                AND u.status IN ('pending', 'approved')",
@@ -314,6 +357,7 @@ impl Db {
                     username: row.get(1)?,
                     role: row.get(2)?,
                     status: row.get(3)?,
+                    must_change_password: row.get::<_, i64>(4)? != 0,
                 })
             },
         )

@@ -8,7 +8,7 @@
   };
 
   const $ = (id) => document.getElementById(id);
-  const views = ["login", "application", "dashboard", "leaderboard", "admin"];
+  const views = ["login", "password", "application", "dashboard", "leaderboard", "admin"];
   const rankLabels = {
     unranked: "Unranked",
     seeder: "Seeder",
@@ -152,10 +152,13 @@
       adminLink.hidden = true;
       return;
     }
-    nav.hidden = false;
+    nav.hidden = Boolean(state.user.must_change_password);
     account.hidden = false;
     $("account-name").textContent = state.user.username;
-    adminLink.hidden = state.user.role !== "admin" || state.user.status !== "approved";
+    adminLink.hidden =
+      state.user.role !== "admin" ||
+      state.user.status !== "approved" ||
+      Boolean(state.user.must_change_password);
   }
 
   // ---------- routing ----------
@@ -163,6 +166,10 @@
   function route() {
     if (!state.user) {
       setView("login");
+      return;
+    }
+    if (state.user.must_change_password) {
+      setView("password");
       return;
     }
     if (state.user.status !== "approved") {
@@ -203,13 +210,46 @@
     state.user = result.data.user;
     $("login-password").value = "";
     renderAccount();
-    if (state.user.status !== "approved") {
+    if (state.user.must_change_password) {
+      setView("password");
+    } else if (state.user.status !== "approved") {
       setView("application");
       loadApplication();
     } else {
       location.hash = "#dashboard";
       route();
     }
+  });
+
+  $("password-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const current = $("password-current").value;
+    const next = $("password-new").value;
+    const confirm = $("password-confirm").value;
+    if (next !== confirm) {
+      notice("The new passwords do not match.", "error");
+      return;
+    }
+    if (next.length < 12) {
+      notice("The new password must be at least 12 characters.", "error");
+      return;
+    }
+    const result = await api("./api/password", {
+      method: "POST",
+      body: { current_password: current, new_password: next },
+    });
+    if (!result.ok) {
+      notice(errorText(result, "Could not change the password."), "error");
+      return;
+    }
+    $("password-current").value = "";
+    $("password-new").value = "";
+    $("password-confirm").value = "";
+    await refreshMe();
+    renderAccount();
+    notice("Password changed.", "ok");
+    location.hash = "#dashboard";
+    route();
   });
 
   $("logout").addEventListener("click", async () => {

@@ -71,6 +71,30 @@
     </section>
   </section>
 
+  <!-- Forced password change -->
+  <section class="view" id="view-password" hidden>
+    <div class="hero compact">
+      <p class="eyebrow">Security</p>
+      <h1>Choose a new password.</h1>
+      <p class="lede">Your account was created with a temporary password. Pick a new one (at least 12 characters) before continuing.</p>
+    </div>
+    <form class="card form" id="password-form">
+      <label class="field">
+        <span>Current password</span>
+        <input id="password-current" type="password" autocomplete="current-password" required>
+      </label>
+      <label class="field">
+        <span>New password</span>
+        <input id="password-new" type="password" autocomplete="new-password" minlength="12" required>
+      </label>
+      <label class="field">
+        <span>Confirm new password</span>
+        <input id="password-confirm" type="password" autocomplete="new-password" minlength="12" required>
+      </label>
+      <button class="button" type="submit">Change password</button>
+    </form>
+  </section>
+
   <!-- Pending / application -->
   <section class="view" id="view-application" hidden>
     <div class="hero compact">

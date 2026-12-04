@@ -26,6 +26,22 @@ const LEASE_SECS: i64 = 120;
 pub fn handle(req: &Request, state: &AppState) -> Response {
     let path = req.route_path();
 
+    // A temporary password must be replaced before any other API call.
+    if path.starts_with("/api/") {
+        if let Some(user) = session(req, state) {
+            let allowed = (req.method == "GET" && path == "/api/me")
+                || (req.method == "POST"
+                    && (path == "/api/logout" || path == "/api/password"));
+            if user.must_change_password && !allowed {
+                return Response::error(
+                    403,
+                    "password_change_required",
+                    "You must change your password before continuing",
+                );
+            }
+        }
+    }
+
     if req.method == "GET" {
         match path {
             "/health" => {
@@ -56,6 +72,7 @@ pub fn handle(req: &Request, state: &AppState) -> Response {
         ("POST", ["api", "login"]) => login(req, state),
         ("POST", ["api", "logout"]) => logout(req, state),
         ("GET", ["api", "me"]) => me(req, state),
+        ("POST", ["api", "password"]) => change_password(req, state),
         ("GET", ["api", "application"]) => get_application(req, state),
         ("POST", ["api", "application"]) => submit_application(req, state),
         ("GET", ["api", "dashboard"]) => dashboard(req, state),
@@ -326,6 +343,7 @@ fn login(req: &Request, state: &AppState) -> Response {
             "username": user.username,
             "role": user.role,
             "status": user.status,
+            "must_change_password": user.must_change_password,
         }
     }))
     .with_cookie(auth::session_cookie(
@@ -342,6 +360,82 @@ fn logout(req: &Request, state: &AppState) -> Response {
         }
     }
     Response::ok_json(json!({"ok": true})).with_cookie(auth::clear_cookie(state.secure_cookies))
+}
+
+#[derive(Deserialize)]
+struct PasswordBody {
+    current_password: String,
+    new_password: String,
+}
+
+fn change_password(req: &Request, state: &AppState) -> Response {
+    let user = match require_user(req, state) {
+        Ok(user) => user,
+        Err(response) => return response,
+    };
+    let body: PasswordBody = match req.json() {
+        Ok(body) => body,
+        Err(response) => return response,
+    };
+    if body.new_password.len() < 12 {
+        return Response::error(
+            400,
+            "weak_password",
+            "New password must be at least 12 characters",
+        );
+    }
+    if body.new_password == body.current_password {
+        return Response::error(
+            400,
+            "same_password",
+            "New password must differ from the current password",
+        );
+    }
+    let account = match state.db.find_user_auth(&user.username) {
+        Ok(Some(account)) => account,
+        Ok(None) => return Response::error(401, "unauthorized", "Login required"),
+        Err(error) => return internal(error),
+    };
+    if !auth::verify_password(&account.password_hash, &body.current_password) {
+        audit(
+            state,
+            Some(&user.id),
+            "password_change_failed",
+            "user",
+            Some(&user.id),
+            json!({}),
+            req,
+        );
+        return Response::error(401, "invalid_credentials", "Current password is incorrect");
+    }
+
+    if let Err(error) = state.db.set_password(&user.id, &body.new_password, false) {
+        return internal(error);
+    }
+    // Revoke every existing session, then issue a fresh one for this client.
+    if let Err(error) = state.db.delete_sessions_for_user(&user.id) {
+        return internal(error);
+    }
+    let token = auth::random_token_hex();
+    let hash = auth::sha256_hex(token.as_bytes());
+    let now = auth::now();
+    if let Err(error) = state
+        .db
+        .create_session(&user.id, &hash, now, now + SESSION_TTL_SECS)
+    {
+        return internal(error);
+    }
+    audit(
+        state,
+        Some(&user.id),
+        "password_changed",
+        "user",
+        Some(&user.id),
+        json!({}),
+        req,
+    );
+    Response::ok_json(json!({"ok": true}))
+        .with_cookie(auth::session_cookie(&token, state.secure_cookies, SESSION_TTL_SECS))
 }
 
 fn me(req: &Request, state: &AppState) -> Response {
@@ -1926,5 +2020,82 @@ mod tests {
             ),
         );
         assert_eq!(unknown.status, 422);
+    }
+
+    #[test]
+    fn temporary_password_must_be_changed() {
+        let (_dir, state) = test_state();
+        state
+            .db
+            .create_user_full(
+                "eve",
+                "temp-password-123",
+                "contributor",
+                "approved",
+                true,
+            )
+            .unwrap();
+
+        let login = call(
+            &state,
+            request(
+                "POST",
+                "/api/login",
+                None,
+                r#"{"username":"eve","password":"temp-password-123"}"#,
+            ),
+        );
+        assert_eq!(login.status, 200);
+        let token = token_from(&login);
+
+        let blocked = call(
+            &state,
+            request("GET", "/api/dashboard", Some(&token), ""),
+        );
+        assert_eq!(blocked.status, 403);
+        assert_eq!(
+            body_json(&blocked)["error"]["code"],
+            "password_change_required"
+        );
+
+        let me = call(&state, request("GET", "/api/me", Some(&token), ""));
+        assert_eq!(me.status, 200);
+        assert_eq!(body_json(&me)["user"]["must_change_password"], true);
+
+        let weak = call(
+            &state,
+            request(
+                "POST",
+                "/api/password",
+                Some(&token),
+                r#"{"current_password":"temp-password-123","new_password":"short"}"#,
+            ),
+        );
+        assert_eq!(weak.status, 400);
+
+        let change = call(
+            &state,
+            request(
+                "POST",
+                "/api/password",
+                Some(&token),
+                r#"{"current_password":"temp-password-123","new_password":"new-password-1234"}"#,
+            ),
+        );
+        assert_eq!(change.status, 200);
+        let new_token = token_from(&change);
+
+        let old = call(
+            &state,
+            request("GET", "/api/dashboard", Some(&token), ""),
+        );
+        assert_eq!(old.status, 401, "old session must be revoked");
+
+        let ok = call(
+            &state,
+            request("GET", "/api/dashboard", Some(&new_token), ""),
+        );
+        assert_eq!(ok.status, 200);
+        assert_eq!(body_json(&ok)["rank"], "Unranked");
     }
 }

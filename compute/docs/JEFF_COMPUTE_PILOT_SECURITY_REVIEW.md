@@ -73,16 +73,19 @@ Severity reflects risk to a closed 5-10 contributor pilot.
 3. **Request rate limiting** - done for the pilot limits: pairing 5/hour/user,
    poll 120/min/worker, heartbeat 4/min/worker, result 30/hour/worker, other
    worker calls 600/min/worker, and admin mutations 60/hour/admin.
+4. **Temporary-password flow** - done. Admin-created accounts set
+   `must_change_password`; such a session may only call `/api/me`,
+   `/api/logout`, and `/api/password`. Changing the password clears the flag
+   and revokes all other sessions. `POST /api/password` enforces a 12-character
+   minimum.
 
-### Blockers (recommend closing before enabling workers)
+### Blockers (a documented decision is still required)
 
-4. **No temporary-password flow.** The security model says admin-created
-   accounts use a one-time password and must change it at first login. There is
-   no change-password endpoint and no forced rotation. *Severity: medium.*
 5. **Verification is manual.** An admin clicks Verify. There is no redundant
    execution, tolerance check, or sampled re-run. *Severity: medium.* The
    deterministic eval makes automated comparison feasible; wire it before
-   crediting anything that matters.
+   crediting anything that matters, or explicitly accept manual verification
+   for the closed pilot.
 
 ### Non-blockers for a closed pilot, but documented
 
@@ -123,7 +126,8 @@ Signature: ____________________  Date: ____________
 
 ## 6. Recommendation
 
-Hard RAM enforcement, executor integrity, and rate limiting are closed. Before
-enabling worker execution, close blocker 4 (temporary-password flow) and make a
-documented decision on blocker 5 (automated verification: implement now, or
-accept manual verification for a small closed pilot).
+Hard RAM enforcement, executor integrity, rate limiting, and the
+temporary-password flow are closed. The only open item is a documented decision
+on automated verification (blocker 5): implement a tolerance/redundancy check
+now, or accept manual verification for a small closed pilot. With that decision
+recorded and this document signed, the pilot gate is clear.

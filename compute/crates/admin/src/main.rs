@@ -80,8 +80,8 @@ fn main() -> Result<()> {
                 }
                 let db = Db::open(db)?;
                 let password = read_password_twice()?;
-                db.create_user(&username, &password, &role, "pending")?;
-                println!("created {role} {username} (pending approval)");
+                db.create_user_full(&username, &password, &role, "pending", true)?;
+                println!("created {role} {username} (pending approval, must change password)");
             }
             UserCommand::Approve { db, username } => {
                 let db = Db::open(db)?;

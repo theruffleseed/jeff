@@ -78,9 +78,24 @@ All require a website session. Pending accounts may call `/api/me` and
 workers, pairing, and leaderboard require an approved account and return `403
 pending_approval` otherwise. Suspended accounts cannot log in.
 
+A session created with a temporary password may call only `/api/me`,
+`/api/logout`, and `/api/password`; every other API call returns `403
+password_change_required` until the password is changed.
+
+### `POST /api/password`
+
+```json
+{ "current_password": "...", "new_password": "..." }
+```
+
+The new password must be at least 12 characters and differ from the current
+one. Success clears `must_change_password`, revokes all existing sessions, and
+returns a fresh session cookie.
+
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/me` | Current user, role, status |
+| GET | `/api/me` | Current user, role, status, `must_change_password` |
+| POST | `/api/password` | Change the current password; clears the temporary flag |
 | GET | `/api/application` | Application status |
 | POST | `/api/application` | Submit or update application |
 | GET | `/api/dashboard` | Rank, hours, progress, workers, recent contributions |
