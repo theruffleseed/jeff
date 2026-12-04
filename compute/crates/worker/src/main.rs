@@ -378,11 +378,7 @@ fn is_sha256(value: &str) -> bool {
 }
 
 fn is_safe_shard_name(name: &str) -> bool {
-    !name.is_empty()
-        && name != "."
-        && name != ".."
-        && !name.contains('/')
-        && !name.contains('\\')
+    !name.is_empty() && name != "." && name != ".." && !name.contains('/') && !name.contains('\\')
 }
 
 fn state_dir(state_path: &Path) -> PathBuf {
@@ -551,7 +547,10 @@ fn run_eval(
     if !eval_bin.exists() {
         bail!("eval executor is not installed");
     }
-    let model_ref = manifest.model.as_ref().context("eval manifest has no model")?;
+    let model_ref = manifest
+        .model
+        .as_ref()
+        .context("eval manifest has no model")?;
     let config: EvalConfig =
         serde_json::from_value(manifest.config.clone()).context("invalid eval config")?;
     if let Some(expected) = config.executor_sha256.get(std::env::consts::OS) {
@@ -765,18 +764,10 @@ fn heartbeat(
     Ok(())
 }
 
-fn signed_get(
-    agent: &ureq::Agent,
-    state: &State,
-    key: &SigningKey,
-    path: &str,
-) -> Result<Vec<u8>> {
+fn signed_get(agent: &ureq::Agent, state: &State, key: &SigningKey, path: &str) -> Result<Vec<u8>> {
     let timestamp = now().to_string();
     let nonce = random_token_hex();
-    let message = format!(
-        "GET\n{path}\n{}\n{timestamp}\n{nonce}",
-        sha256_hex(b"")
-    );
+    let message = format!("GET\n{path}\n{}\n{timestamp}\n{nonce}", sha256_hex(b""));
     let signature = B64.encode(key.sign(message.as_bytes()).to_bytes());
     let url = format!("{}{}", state.coordinator, path);
 
@@ -1000,8 +991,8 @@ fn sha256_hex(data: &[u8]) -> String {
 }
 
 fn sha256_file(path: &Path) -> Result<String> {
-    let mut file = std::fs::File::open(path)
-        .with_context(|| format!("reading {}", path.display()))?;
+    let mut file =
+        std::fs::File::open(path).with_context(|| format!("reading {}", path.display()))?;
     let mut hasher = Sha256::new();
     let mut buffer = [0u8; 64 * 1024];
     loop {

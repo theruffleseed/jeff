@@ -30,8 +30,7 @@ pub fn handle(req: &Request, state: &AppState) -> Response {
     if path.starts_with("/api/") {
         if let Some(user) = session(req, state) {
             let allowed = (req.method == "GET" && path == "/api/me")
-                || (req.method == "POST"
-                    && (path == "/api/logout" || path == "/api/password"));
+                || (req.method == "POST" && (path == "/api/logout" || path == "/api/password"));
             if user.must_change_password && !allowed {
                 return Response::error(
                     403,
@@ -233,7 +232,11 @@ fn require_worker(req: &Request, state: &AppState) -> Result<WorkerIdentity, Res
         limit,
         Duration::from_secs(window_secs),
     ) {
-        return Err(Response::error(429, "rate_limited", "Too many worker requests"));
+        return Err(Response::error(
+            429,
+            "rate_limited",
+            "Too many worker requests",
+        ));
     }
     Ok(worker)
 }
@@ -434,8 +437,11 @@ fn change_password(req: &Request, state: &AppState) -> Response {
         json!({}),
         req,
     );
-    Response::ok_json(json!({"ok": true}))
-        .with_cookie(auth::session_cookie(&token, state.secure_cookies, SESSION_TTL_SECS))
+    Response::ok_json(json!({"ok": true})).with_cookie(auth::session_cookie(
+        &token,
+        state.secure_cookies,
+        SESSION_TTL_SECS,
+    ))
 }
 
 fn me(req: &Request, state: &AppState) -> Response {
@@ -1339,7 +1345,11 @@ fn admin_create_eval_job(req: &Request, state: &AppState) -> Response {
         Err(response) => return response,
     };
     if body.windows == 0 || body.windows > 20_000 {
-        return Response::error(422, "invalid_windows", "windows must be between 1 and 20000");
+        return Response::error(
+            422,
+            "invalid_windows",
+            "windows must be between 1 and 20000",
+        );
     }
     if body.batch_size == 0 || body.batch_size > 64 {
         return Response::error(
@@ -1498,8 +1508,7 @@ fn verify_eval_result(state: &AppState, job_id: &str) -> Result<(), String> {
         .job_result_metrics(job_id)
         .map_err(|error| error.to_string())?
         .ok_or_else(|| "no result to verify".to_string())?;
-    let result: Value =
-        serde_json::from_str(&metrics_json).map_err(|error| error.to_string())?;
+    let result: Value = serde_json::from_str(&metrics_json).map_err(|error| error.to_string())?;
 
     if let Some(expected) = manifest.config["expected_windows"].as_u64() {
         if result["metrics"]["windows"].as_u64() != Some(expected) {
@@ -1515,7 +1524,10 @@ fn verify_eval_result(state: &AppState, job_id: &str) -> Result<(), String> {
         return Err("result split does not match the job".into());
     }
     if result["model_sha256"].as_str()
-        != manifest.model.as_ref().map(|model| model.artifact_sha256.as_str())
+        != manifest
+            .model
+            .as_ref()
+            .map(|model| model.artifact_sha256.as_str())
     {
         return Err("result model hash does not match the job".into());
     }
@@ -1606,14 +1618,7 @@ mod tests {
         std::fs::create_dir_all(&artifacts_dir).unwrap();
         (
             dir,
-            AppState::new(
-                db,
-                web_dir,
-                artifacts_dir,
-                key,
-                "coord-test".into(),
-                false,
-            ),
+            AppState::new(db, web_dir, artifacts_dir, key, "coord-test".into(), false),
         )
     }
 
@@ -2110,13 +2115,7 @@ mod tests {
         let (_dir, state) = test_state();
         state
             .db
-            .create_user_full(
-                "eve",
-                "temp-password-123",
-                "contributor",
-                "approved",
-                true,
-            )
+            .create_user_full("eve", "temp-password-123", "contributor", "approved", true)
             .unwrap();
 
         let login = call(
@@ -2131,10 +2130,7 @@ mod tests {
         assert_eq!(login.status, 200);
         let token = token_from(&login);
 
-        let blocked = call(
-            &state,
-            request("GET", "/api/dashboard", Some(&token), ""),
-        );
+        let blocked = call(&state, request("GET", "/api/dashboard", Some(&token), ""));
         assert_eq!(blocked.status, 403);
         assert_eq!(
             body_json(&blocked)["error"]["code"],
@@ -2168,10 +2164,7 @@ mod tests {
         assert_eq!(change.status, 200);
         let new_token = token_from(&change);
 
-        let old = call(
-            &state,
-            request("GET", "/api/dashboard", Some(&token), ""),
-        );
+        let old = call(&state, request("GET", "/api/dashboard", Some(&token), ""));
         assert_eq!(old.status, 401, "old session must be revoked");
 
         let ok = call(

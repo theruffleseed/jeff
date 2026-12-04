@@ -93,7 +93,10 @@ impl Dataset {
             let bytes = std::fs::read(&path)
                 .with_context(|| format!("reading shard {}", path.display()))?;
             if bytes.len() % 2 != 0 {
-                bail!("shard {} is not a whole number of uint16 tokens", path.display());
+                bail!(
+                    "shard {} is not a whole number of uint16 tokens",
+                    path.display()
+                );
             }
             let mut tokens = Vec::with_capacity(bytes.len() / 2);
             for chunk in bytes.chunks_exact(2) {
@@ -284,10 +287,7 @@ fn evaluate(
             if token > SPECIAL_TOKEN_MAX {
                 content_tokens += 1;
                 total_nats += nats;
-                total_bytes += token_byte_lengths
-                    .get(token as usize)
-                    .copied()
-                    .unwrap_or(0);
+                total_bytes += token_byte_lengths.get(token as usize).copied().unwrap_or(0);
             } else {
                 special_tokens += 1;
             }
@@ -374,9 +374,8 @@ fn main() -> Result<()> {
     let dataset = Dataset::load(&args.dataset, model_config.context_length)?;
     let indices = fixed_indices(dataset.len(), args.windows);
 
-    let vb = unsafe {
-        VarBuilder::from_mmaped_safetensors(&[args.model.clone()], DType::F32, &device)?
-    };
+    let vb =
+        unsafe { VarBuilder::from_mmaped_safetensors(&[args.model.clone()], DType::F32, &device)? };
     let model = TinyTransformer::load(model_config, vb)?;
 
     let metrics = evaluate(
@@ -396,8 +395,10 @@ fn main() -> Result<()> {
         metrics["windows"],
         metrics["content_tokens"],
         metrics["bytes"],
-        loss.map(|value| format!("{value:.4}")).unwrap_or_else(|| "—".into()),
-        bpb.map(|value| format!("{value:.4}")).unwrap_or_else(|| "—".into()),
+        loss.map(|value| format!("{value:.4}"))
+            .unwrap_or_else(|| "—".into()),
+        bpb.map(|value| format!("{value:.4}"))
+            .unwrap_or_else(|| "—".into()),
     );
 
     let result = json!({

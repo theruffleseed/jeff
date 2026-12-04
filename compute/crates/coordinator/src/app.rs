@@ -128,12 +128,5 @@ impl RateLimiter {
 #[cfg(test)]
 pub fn test_state(db: Db, web_dir: PathBuf, artifacts_dir: PathBuf) -> AppState {
     let key = SigningKey::generate(&mut OsRng);
-    AppState::new(
-        db,
-        web_dir,
-        artifacts_dir,
-        key,
-        "coord-test".into(),
-        false,
-    )
+    AppState::new(db, web_dir, artifacts_dir, key, "coord-test".into(), false)
 }
