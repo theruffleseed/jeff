@@ -207,3 +207,15 @@ test("returns to idle after a completed inference", () => {
   const after = op.deriveState(status({ inference: inference({ active: false }) }), {});
   assert.equal(after.state, "idle");
 });
+
+test("inference uses a distinct signal colour", () => {
+  assert.notEqual(op.PALETTE.inference.signal, op.PALETTE.idle.signal);
+  assert.notEqual(op.PALETTE.inference.signal, op.PALETTE.training.signal);
+});
+
+test("abnormal states have distinct signal colours", () => {
+  const signals = ["error", "degraded", "offline", "starting"].map(
+    (state) => op.PALETTE[state].signal
+  );
+  assert.equal(new Set(signals).size, signals.length);
+});

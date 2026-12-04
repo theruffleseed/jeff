@@ -220,7 +220,7 @@
 
   const PALETTE = {
     idle: { signal: "86,129,47", node: "116,124,116", accent: "147,197,114" },
-    inference: { signal: "86,160,47", node: "110,120,110", accent: "147,197,114" },
+    inference: { signal: "46,184,114", node: "96,138,118", accent: "126,226,180" },
     training: { signal: "86,129,47", node: "110,120,110", accent: "147,197,114" },
     starting: { signal: "176,150,60", node: "140,132,110", accent: "200,170,90" },
     recovering: { signal: "176,150,60", node: "140,132,110", accent: "200,170,90" },
@@ -408,5 +408,5 @@
     };
   }
 
-  return { STATES, LABELS, PRIORITY, deriveState, createBrain };
+  return { STATES, LABELS, PRIORITY, PALETTE, deriveState, createBrain };
 });
