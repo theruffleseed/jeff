@@ -1,10 +1,10 @@
 # Jeff Compute Network — Master Plan (v1.0, approved direction)
 
-Status: Phase 1 specifications complete. Phase 2 scaffold complete. Phase 3 coordinator core complete. Phase 4 worker and the first `benchmark.v1` workload complete. A closed coordinator is deployed at `https://jeff.angy.mom/compute/` with no owner account and registration disabled. No V3 artifact has been modified and no V4 training has started.
+Status: Phase 1-6 largely complete. Coordinator, worker, contributor UI, admin console, and `eval.v1` are implemented and deployed at `https://jeff.angy.mom/compute/` with an owner account and registration disabled. V3 is complete, promoted, and frozen; owner-approved V4 training started 2026-12-04 (`V4_TRAINING.md`) and does not modify V3.
 
-## 1. Gate: V3 is not finished
+## 1. Gate: V3 complete, V4 running
 
-V3 (`baseline_full_v3`) is still training on the VPS.
+V3 (`baseline_full_v3`) is complete and promoted as `Jeff-LLM-003`. V4 (`baseline_full_v4`) is training on the VPS.
 
 | Item | Current value |
 |---|---|
@@ -15,7 +15,7 @@ V3 (`baseline_full_v3`) is still training on the VPS.
 | Latest validation BPB | 2.0345 at step 700 |
 | Best checkpoint | pending |
 
-Part C (V3 audit and preservation) starts only after `runs/baseline_full_v3/summary.json` exists and the final checkpoint loads. No model promotion, no V4 training, and no changes to V3 happen in this plan.
+Part C (V3 audit and preservation) completed 2026-12-03: `runs/baseline_full_v3/summary.json` exists, the final checkpoint loads, and `artifacts/release_v3` is frozen. V3 promotion completed 2026-12-03 (`deploy/RELEASE-003.md`). V4 training started 2026-12-04 under separate owner approval. No V3 artifact is modified.
 
 ## 2. Approved decisions
 

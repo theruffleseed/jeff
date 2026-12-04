@@ -80,7 +80,8 @@ best-checkpoint record as `runs/audit_v3_best_step5050.json`.
    - `V3_AUDIT.md`
    - `V1_V2_V3_COMPARISON.md`
    - `VPS_CAPACITY_ASSESSMENT.md`
-8. Model promotion is a separate owner decision. Do not start V4.
+8. Model promotion is a separate owner decision. V4 training, if approved, runs
+   separately; this runbook covers V3 only.
 
 ## Reliability checks
 

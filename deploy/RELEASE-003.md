@@ -3,7 +3,8 @@
 ## Jeff-LLM-003 (baseline_full_v3) - promoted 2026-12-03
 
 **Decision:** owner-approved promotion of the final checkpoint. The live site
-now serves Jeff-LLM-003. No V4 run was started.
+now serves Jeff-LLM-003. V4 (`baseline_full_v4`) started 2026-12-04 under
+separate owner approval and does not modify this release.
 
 ### Identity
 

@@ -5,7 +5,7 @@ Version 1.0 (pilot). Work stays inside `theruffleseed/jeff` under `compute/`.
 ## 1. Delivery rules
 
 - Do not modify V3 weights, tokenizer, logs, or evaluation artifacts.
-- Do not start V4 training.
+- V4 training started 2026-12-04 under owner approval (`V4_TRAINING.md`); this plan does not touch it.
 - Do not change the existing model app at `/`.
 - Do not deploy worker execution to real contributors before the pilot security review.
 - Every phase ends with tests and a written acceptance note.

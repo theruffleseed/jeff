@@ -79,7 +79,7 @@ cargo run -p jeff-compute-admin -- user approve --db data/compute.db --username 
 ## Safety rules
 
 - Do not modify V3 weights, tokenizer, logs, or evaluation artifacts.
-- Do not start V4 training.
+- V4 training runs under owner approval (`V4_TRAINING.md`); Compute work must not touch it.
 - Do not change the existing model app at `/`.
 - Do not enable worker execution for real contributors before the pilot security review.
 - Do not add paid infrastructure without owner approval.

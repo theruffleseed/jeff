@@ -1,7 +1,8 @@
 # V3 Audit
 
-Status: complete and frozen. Promotion is pending an explicit owner decision.
-No V4 run was started.
+Status: complete and frozen. V3 was promoted as `Jeff-LLM-003` on 2026-12-03.
+V4 (`baseline_full_v4`) started on 2026-12-04 under separate owner approval and
+does not modify any V3 artifact.
 
 V3 is the third Jeff-LLM baseline: a 5.84M-parameter decoder trained on
 WikiText-103 for 6,000 steps. This document records the final training result,
@@ -175,5 +176,6 @@ in the worktree (`dirty=true`). The manifest records this state.
 
 V3 is frozen, audited, and promoted with explicit owner approval. The live app
 now serves the final checkpoint as `Jeff-LLM-003`; the promotion is recorded in
-`deploy/RELEASE-003.md`. Starting V4 or changing the model again still requires
-owner approval.
+`deploy/RELEASE-003.md`. V4 (`baseline_full_v4`) started 2026-12-04 under
+separate owner approval (`V4_TRAINING.md`) and does not modify this release.
+Changing the public model again still requires owner approval.
