@@ -57,11 +57,20 @@
     letter-spacing:.01em;
   }
 
-  /* Neural activity visualizer */
-  .neural-card { padding:10px 10px 9px; border:1px solid var(--pill-border); border-radius:13px; background:linear-gradient(145deg,#fbfdf8,#f4f8ef); }
+  /* Operational brain */
+  .neural-card { padding:10px 10px 9px; border:1px solid var(--pill-border); border-radius:13px; background:linear-gradient(145deg,#fbfdf8,#f4f8ef); transition:border-color .3s, background .3s; }
   .neural-canvas { display:block; width:100%; height:124px; }
   .neural-foot { display:flex; justify-content:space-between; gap:8px; margin-top:3px; color:var(--muted); font-size:9px; letter-spacing:.06em; text-transform:uppercase; }
   .neural-foot b { color:var(--pistachio-dark); font-weight:600; }
+  .neural-state { font-weight:600; }
+  .neural-metrics { margin-top:3px; font-size:9px; color:var(--muted); letter-spacing:.02em; min-height:12px; }
+  .neural-card[data-state="training"] { border-color:#dcebd0; }
+  .neural-card[data-state="inference"] { border-color:#dcebd0; }
+  .neural-card[data-state="recovering"] { border-color:#ecdfb8; }
+  .neural-card[data-state="starting"] { border-color:#ecdfb8; }
+  .neural-card[data-state="degraded"] { border-color:#ecdfb8; background:linear-gradient(145deg,#fffdf4,#f8f2e0); }
+  .neural-card[data-state="error"] { border-color:#e7c9c2; background:linear-gradient(145deg,#fdf4f2,#f7e9e5); }
+  .neural-card[data-state="offline"] { opacity:.72; }
 
   /* Collapsible sections */
   .section { border-top:1px solid var(--line); }
@@ -421,9 +430,13 @@
       </span>
     </div>
     <div class="sub">Recursive Self Learning<br>Language Research Model</div>
-    <div class="neural-card" aria-label="Live neural network activity">
-      <canvas class="neural-canvas" id="neural-canvas" role="img" aria-label="Animated network showing model activity"></canvas>
-      <div class="neural-foot"><span id="neural-state">idle</span><b id="neural-speed">0 tok/s</b></div>
+    <div class="neural-card" id="neural-card" data-state="idle" aria-label="Jeff operational status">
+      <canvas class="neural-canvas" id="neural-canvas" role="img" aria-label="3D brain showing Jeff's operational state"></canvas>
+      <div class="neural-foot">
+        <span class="neural-state" id="neural-state" data-state="idle">ONLINE · IDLE</span>
+        <b id="neural-speed">0 tok/s</b>
+      </div>
+      <div class="neural-metrics" id="neural-detail" aria-live="polite">runtime healthy</div>
     </div>
   </div>
 
@@ -578,6 +591,7 @@
   </section>
 </main>
 
+<script src="/operational.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const session = { requests: 0, tokens: 0 };
@@ -623,7 +637,18 @@ function quick(el) { $('prompt').value = el.textContent; $('prompt').focus(); }
 let serverOnline = false;
 let trainingActive = false;
 
+function headerStateFor(state) {
+  if (state === 'training') return 'training';
+  if (state === 'offline' || state === 'error' || state === 'degraded') return 'offline';
+  return 'online';
+}
+
 function renderStatus() {
+  if (operationalView) {
+    $('status').className = 'status ' + headerStateFor(operationalView.state);
+    $('status-text').textContent = operationalView.label;
+    return;
+  }
   const state = !serverOnline ? 'offline' : (trainingActive ? 'training' : 'online');
   $('status').className = 'status ' + state;
   $('status-text').textContent = state;
@@ -698,110 +723,143 @@ async function logout() {
   window.location.href = '/login';
 }
 
-let inferenceStreams = 0, inferenceActive = false, trainingRate = 0, inferenceRate = 0;
-let neuralCanvas, neuralCtx, neuralWidth = 0, neuralHeight = 0;
-const neuralReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-const neuralBrainNodes = [];
-let neuralBrainEdges = [];
-function buildNeuralBrain() {
-  neuralBrainNodes.length = 0;
-  // Two softly lobed hemispheres form a compact, recognisable brain silhouette.
-  for (let side of [-1, 1]) {
-    for (let i = 0; i < 58; i++) {
-      const y = -1 + 2 * ((i + .5) / 58);
-      const a = i * 2.399963229728653 + (side < 0 ? .17 : 0);
-      const ring = Math.sqrt(Math.max(0, 1 - y*y));
-      const lobe = 1 + .075*Math.sin(a*3 + y*4) + .035*Math.cos(a*5-y*3);
-      const x = side * (.18 + .66 * ring * Math.cos(a) * lobe);
-      const z = .52 * ring * Math.sin(a) * lobe;
-      const frontBias = .94 + .08*Math.cos(a*2);
-      const scale = .8 + .4 * (((i*17 + (side>0?9:3)) % 29) / 28);
-      neuralBrainNodes.push({x:x*frontBias,y:y*.86,z, r:1.55*scale, phase:(i*7+(side>0?11:0))%31/31});
+// ---- Operational brain integration ----
+const op = window.JeffOperational || null;
+let brain = null;
+let operationalView = null;
+const opCtx = {
+  lastStatus: null,
+  failures: 0,
+  offline: false,
+  statusUnavailable: false,
+  reachedAt: 0,
+  recoveredAt: 0,
+  lastSuccessAt: 0,
+  clientError: null,
+  clientErrorAt: 0,
+};
+const OFFLINE_THRESHOLD = 3;
+const RECOVER_WINDOW_MS = 8000;
+const CLIENT_ERROR_WINDOW_MS = 8000;
+
+function detailFor(view) {
+  if (view.error) return view.error;
+  if (view.training && view.training.active) {
+    const t = view.training;
+    const parts = [];
+    if (t.step != null && t.totalSteps != null) parts.push('step ' + fmt(t.step) + ' / ' + fmt(t.totalSteps));
+    if (t.progressPercent != null) parts.push(t.progressPercent.toFixed(1) + '%');
+    if (t.estimatedRemainingSeconds != null) parts.push('ETA ' + fmtEta(Math.round(t.estimatedRemainingSeconds)));
+    return parts.length ? parts.join(' · ') : 'training';
+  }
+  if (view.inference && view.inference.active) {
+    return fmt(view.inference.tokensGenerated) + ' tok · ' + (view.inference.elapsedMs / 1000).toFixed(1) + 's';
+  }
+  if (view.state === 'offline') return 'runtime unreachable';
+  if (view.state === 'degraded') return view.error || 'degraded';
+  return 'runtime healthy';
+}
+
+function renderOperational() {
+  if (!op) return;
+  const now = Date.now();
+  const ctx = {
+    offline: opCtx.offline,
+    statusUnavailable: opCtx.statusUnavailable,
+    clientError: opCtx.clientErrorAt > 0 && now - opCtx.clientErrorAt < CLIENT_ERROR_WINDOW_MS ? opCtx.clientError : null,
+    starting: !opCtx.lastStatus && !opCtx.offline && !opCtx.statusUnavailable,
+    recovering: opCtx.recoveredAt > 0 && now - opCtx.recoveredAt < RECOVER_WINDOW_MS,
+  };
+  const view = op.deriveState(opCtx.lastStatus, ctx);
+  operationalView = view;
+  if (brain) brain.setView(view);
+  if ($('neural-state')) {
+    $('neural-state').textContent = view.label;
+    $('neural-state').dataset.state = view.state;
+  }
+  const speed = view.state === 'training'
+    ? ((view.training && view.training.tokensPerSecond) || 0)
+    : view.state === 'inference'
+      ? ((view.inference && view.inference.tokensPerSecond) || 0)
+      : 0;
+  if ($('neural-speed')) $('neural-speed').textContent = Math.round(speed).toLocaleString() + ' tok/s';
+  if ($('neural-detail')) $('neural-detail').textContent = detailFor(view);
+  if ($('neural-card')) $('neural-card').dataset.state = view.state;
+  renderStatus();
+}
+
+function noteInference(evt) {
+  if (!opCtx.lastStatus) return;
+  const inf = opCtx.lastStatus.inference || (opCtx.lastStatus.inference = {});
+  if (evt.done) {
+    inf.active = false;
+    if (evt.tokens != null) inf.tokens_generated = evt.tokens;
+  } else {
+    inf.active = true;
+    inf.tokens_generated = evt.tokens_generated;
+    inf.elapsed_ms = evt.elapsed_ms;
+    inf.tokens_per_second = evt.elapsed_ms > 0 ? (evt.tokens_generated * 1000) / evt.elapsed_ms : 0;
+  }
+  renderOperational();
+}
+
+async function probeHealth() {
+  try {
+    const r = await fetch('health?t=' + Date.now(), { cache: 'no-store' });
+    if (!r.ok) return false;
+    const d = await r.json();
+    return !!d.ok;
+  } catch (e) {
+    return false;
+  }
+}
+
+async function pollOperational() {
+  if (!op) return;
+  try {
+    const r = await fetch('api/operational?t=' + Date.now(), { cache: 'no-store' });
+    if (!r.ok) throw new Error('status ' + r.status);
+    const d = await r.json();
+    const now = Date.now();
+    const wasDown = opCtx.offline || opCtx.statusUnavailable;
+    opCtx.failures = 0;
+    opCtx.offline = false;
+    opCtx.statusUnavailable = false;
+    opCtx.lastStatus = d;
+    opCtx.lastSuccessAt = now;
+    if (!opCtx.reachedAt) opCtx.reachedAt = now;
+    if (wasDown) opCtx.recoveredAt = now;
+  } catch (e) {
+    opCtx.failures += 1;
+    if (opCtx.failures >= OFFLINE_THRESHOLD) {
+      const healthy = await probeHealth();
+      if (healthy) {
+        opCtx.statusUnavailable = true;
+        opCtx.offline = false;
+      } else {
+        opCtx.offline = true;
+        opCtx.statusUnavailable = false;
+        opCtx.lastStatus = null;
+      }
     }
   }
-  neuralBrainEdges = [];
-  for (let i=0;i<neuralBrainNodes.length;i++) {
-    const nearest = neuralBrainNodes.map((p,j)=>({j,d:j===i?Infinity:
-      (p.x-neuralBrainNodes[i].x)**2+(p.y-neuralBrainNodes[i].y)**2+(p.z-neuralBrainNodes[i].z)**2}))
-      .sort((a,b)=>a.d-b.d).slice(0,3);
-    for (const n of nearest) if (n.j>i) neuralBrainEdges.push([i,n.j]);
+  renderOperational();
+}
+
+function initOperational() {
+  try {
+    if (!op) { renderStatus(); return; }
+    const canvas = $('neural-canvas');
+    if (canvas) brain = op.createBrain(canvas, {});
+    renderOperational();
+  } catch (e) {
+    // A visualizer failure must never break chat.
+    brain = null;
   }
 }
-function setNeuralInference(active) { inferenceActive = active; renderNeuralStatus(); }
-function setNeuralRate(rate) { if (Number.isFinite(rate)) inferenceRate = Math.max(0, rate); renderNeuralStatus(); }
-function setNeuralTraining(active, rate) { trainingActive = active; trainingRate = Number.isFinite(Number(rate)) ? Math.max(0, Number(rate)) : 0; renderNeuralStatus(); }
-function renderNeuralStatus() {
-  const state = trainingActive ? 'training' : (inferenceActive ? 'thinking' : 'idle');
-  const rate = trainingActive ? trainingRate : (inferenceActive ? inferenceRate : 0);
-  if ($('neural-state')) $('neural-state').textContent = state;
-  if ($('neural-speed')) $('neural-speed').textContent = Math.round(rate).toLocaleString() + ' tok/s';
-}
-function initNeuralVisualizer() {
-  neuralCanvas = $('neural-canvas'); if (!neuralCanvas) return;
-  neuralCtx = neuralCanvas.getContext('2d');
-  buildNeuralBrain();
-  const resize = () => {
-    const rect = neuralCanvas.getBoundingClientRect(), dpr = Math.min(window.devicePixelRatio || 1, 2);
-    neuralWidth = Math.max(1, rect.width); neuralHeight = Math.max(1, rect.height);
-    neuralCanvas.width = Math.round(neuralWidth*dpr); neuralCanvas.height = Math.round(neuralHeight*dpr);
-    neuralCtx.setTransform(dpr,0,0,dpr,0,0); drawNeural(0);
-  };
-  new ResizeObserver(resize).observe(neuralCanvas); resize();
-  if (!neuralReducedMotion) requestAnimationFrame(animateNeural);
-}
-function drawNeural(time) {
-  if (!neuralCtx) return;
-  const ctx=neuralCtx,w=neuralWidth,h=neuralHeight;
-  ctx.clearRect(0,0,w,h);
-  const active=trainingActive||inferenceActive, rate=trainingActive?trainingRate:inferenceRate;
-  const energy=active?Math.min(1,.25+Math.log10(Math.max(1,rate))/5):.08;
-  const angle=neuralReducedMotion?-.12:time*.00016;
-  const ca=Math.cos(angle),sa=Math.sin(angle), tilt=.16*Math.sin(angle*.7);
-  const projected=neuralBrainNodes.map((p,i)=>{
-    const x=p.x*ca-p.z*sa, z=p.x*sa+p.z*ca;
-    const y=p.y*Math.cos(tilt)-z*Math.sin(tilt);
-    const depth=p.y*Math.sin(tilt)+z*Math.cos(tilt);
-    const perspective=1/(1.15+depth*.22);
-    return {x:w/2+x*w*.39*perspective,y:h/2+y*h*.43*perspective,
-      depth,scale:perspective,r:p.r,phase:p.phase,index:i};
-  });
-  // Fine neutral-grey wiring keeps the brain silhouette light rather than diagrammatic.
-  ctx.lineWidth=.65;
-  for(const [ia,ib] of neuralBrainEdges){
-    const a=projected[ia],b=projected[ib];
-    const alpha=.12+((a.depth+b.depth+2)/4)*.18+(active?energy*.08:0);
-    ctx.strokeStyle='rgba(126,133,126,'+alpha.toFixed(3)+')';
-    ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();
-  }
-  // A subtle central fissure separates the two hemispheres.
-  ctx.strokeStyle='rgba(145,151,143,.24)';ctx.lineWidth=.7;
-  ctx.beginPath();ctx.moveTo(w/2,h*.18);ctx.bezierCurveTo(w*.47,h*.38,w*.53,h*.58,w/2,h*.82);ctx.stroke();
-  // Traveling green signals follow existing connections during inference/training.
-  const pulseCount=active?Math.min(16,4+Math.round(energy*12)):0;
-  for(let p=0;p<pulseCount;p++){
-    const progress=(time*(.00018+energy*.00035)+p/pulseCount)%1;
-    const edge=neuralBrainEdges[(p*37)%neuralBrainEdges.length];
-    const a=projected[edge[0]],b=projected[edge[1]];
-    const t=progress,x=a.x+(b.x-a.x)*t,y=a.y+(b.y-a.y)*t;
-    ctx.beginPath();ctx.arc(x,y,1.45,0,Math.PI*2);
-    ctx.fillStyle='rgba(86,129,47,.82)';ctx.fill();
-  }
-  // Draw far nodes first; thin grey outlines and restrained size variation (±20%).
-  projected.sort((a,b)=>a.depth-b.depth);
-  for(const n of projected){
-    const radius=n.r*n.scale;
-    ctx.beginPath();ctx.arc(n.x,n.y,radius,0,Math.PI*2);
-    ctx.fillStyle=active?'rgba(255,255,255,.94)':'rgba(255,255,255,.82)';
-    ctx.fill();
-    ctx.lineWidth=.8;
-    ctx.strokeStyle='rgba(116,124,116,'+(.48+((n.depth+1)/2)*.28)+')';
-    ctx.stroke();
-  }
-}
-function animateNeural(time){if(!document.hidden)drawNeural(time);requestAnimationFrame(animateNeural);}
 
 async function streamGen(payload, onDelta) {
-  inferenceStreams += 1; setNeuralInference(true);
+  noteInference({ tokens_generated: 0, elapsed_ms: 0 });
   try {
     const res = await fetch('api/generate_stream', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
     if (!res.ok || !res.body) throw new Error('stream failed: '+res.status);
@@ -812,14 +870,21 @@ async function streamGen(payload, onDelta) {
         const frame=buf.slice(0,idx);buf=buf.slice(idx+2);
         for(const line of frame.split('\n')){
           if(!line.startsWith('data: '))continue;const evt=JSON.parse(line.slice(6));
-          if(evt.tokens_generated!=null&&evt.elapsed_ms!=null)setNeuralRate(evt.elapsed_ms>0?evt.tokens_generated*1000/evt.elapsed_ms:0);
+          if(evt.done){doneEvent=evt;noteInference(evt);}
+          else if(evt.tokens_generated!=null&&evt.elapsed_ms!=null){noteInference(evt);}
           if(evt.delta)onDelta(evt.delta);
-          if(evt.done){doneEvent=evt;setNeuralRate(evt.elapsed_ms>0?evt.tokens*1000/evt.elapsed_ms:0);}
         }
       }
     }
     return doneEvent;
-  } finally {inferenceStreams=Math.max(0,inferenceStreams-1);setNeuralInference(inferenceStreams>0);}
+  } catch (e) {
+    opCtx.clientError = 'inference failed';
+    opCtx.clientErrorAt = Date.now();
+    noteInference({ done: true });
+    throw e;
+  } finally {
+    noteInference({ done: true });
+  }
 }
 
 async function sendChat() {
@@ -919,13 +984,13 @@ async function pollTraining() {
     const r = await fetch('api/training?t=' + Date.now(), { cache: 'no-store' });
     const d = await r.json();
     if (!d || !d.run) {
-      setNeuralTraining(false, 0);
+      trainingActive = false;
       $('t-run').textContent = 'no active run';
       $('t-status').textContent = 'idle';
       $('t-status').className = 'train-status';
       return;
     }
-    setNeuralTraining(d.status === 'training', d.tokens_per_sec || 0);
+    trainingActive = d.status === 'training';
     $('t-run').textContent = d.run;
     $('t-status').textContent = d.status;
     $('t-status').className = 'train-status ' + (d.status || '');
@@ -951,17 +1016,19 @@ function pollAll() {
   if (pollTick++ % 5 === 0) checkStatus();
 }
 
-initNeuralVisualizer();
+initOperational();
 checkStatus();
 loadRegistry();
 pollAll();
+pollOperational();
 setInterval(pollAll, 2000);
+setInterval(pollOperational, 2000);
 
 // Background tabs throttle timers; refresh immediately when the user returns.
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) { checkStatus(); pollTraining(); }
+  if (!document.hidden) { checkStatus(); pollTraining(); pollOperational(); }
 });
-window.addEventListener('focus', () => { checkStatus(); pollTraining(); });
+window.addEventListener('focus', () => { checkStatus(); pollTraining(); pollOperational(); });
 </script>
 <script type="module" src="/asciify-chat.js"></script>
 </body>
