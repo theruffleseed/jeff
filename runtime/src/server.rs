@@ -488,11 +488,13 @@ fn generate_stream(
         };
         prev = full;
 
-        if !delta.is_empty() {
-            let event = serde_json::json!({ "delta": delta }).to_string();
-            if write_sse(stream, &event).is_err() {
-                break;
-            }
+        let event = serde_json::json!({
+            "delta": delta,
+            "tokens_generated": sent,
+            "elapsed_ms": start.elapsed().as_millis(),
+        }).to_string();
+        if write_sse(stream, &event).is_err() {
+            break;
         }
         if sent >= max_tokens {
             break;
