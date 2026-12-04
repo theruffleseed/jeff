@@ -59,7 +59,7 @@
 
   /* Neural activity visualizer */
   .neural-card { padding:10px 10px 9px; border:1px solid var(--pill-border); border-radius:13px; background:linear-gradient(145deg,#fbfdf8,#f4f8ef); }
-  .neural-canvas { display:block; width:100%; height:92px; }
+  .neural-canvas { display:block; width:100%; height:124px; }
   .neural-foot { display:flex; justify-content:space-between; gap:8px; margin-top:3px; color:var(--muted); font-size:9px; letter-spacing:.06em; text-transform:uppercase; }
   .neural-foot b { color:var(--pistachio-dark); font-weight:600; }
 
@@ -701,7 +701,32 @@ async function logout() {
 let inferenceStreams = 0, inferenceActive = false, trainingRate = 0, inferenceRate = 0;
 let neuralCanvas, neuralCtx, neuralWidth = 0, neuralHeight = 0;
 const neuralReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-const neuralLayers = [4, 6, 7, 6, 4];
+const neuralBrainNodes = [];
+let neuralBrainEdges = [];
+function buildNeuralBrain() {
+  neuralBrainNodes.length = 0;
+  // Two softly lobed hemispheres form a compact, recognisable brain silhouette.
+  for (let side of [-1, 1]) {
+    for (let i = 0; i < 58; i++) {
+      const y = -1 + 2 * ((i + .5) / 58);
+      const a = i * 2.399963229728653 + (side < 0 ? .17 : 0);
+      const ring = Math.sqrt(Math.max(0, 1 - y*y));
+      const lobe = 1 + .075*Math.sin(a*3 + y*4) + .035*Math.cos(a*5-y*3);
+      const x = side * (.18 + .66 * ring * Math.cos(a) * lobe);
+      const z = .52 * ring * Math.sin(a) * lobe;
+      const frontBias = .94 + .08*Math.cos(a*2);
+      const scale = .8 + .4 * (((i*17 + (side>0?9:3)) % 29) / 28);
+      neuralBrainNodes.push({x:x*frontBias,y:y*.86,z, r:1.55*scale, phase:(i*7+(side>0?11:0))%31/31});
+    }
+  }
+  neuralBrainEdges = [];
+  for (let i=0;i<neuralBrainNodes.length;i++) {
+    const nearest = neuralBrainNodes.map((p,j)=>({j,d:j===i?Infinity:
+      (p.x-neuralBrainNodes[i].x)**2+(p.y-neuralBrainNodes[i].y)**2+(p.z-neuralBrainNodes[i].z)**2}))
+      .sort((a,b)=>a.d-b.d).slice(0,3);
+    for (const n of nearest) if (n.j>i) neuralBrainEdges.push([i,n.j]);
+  }
+}
 function setNeuralInference(active) { inferenceActive = active; renderNeuralStatus(); }
 function setNeuralRate(rate) { if (Number.isFinite(rate)) inferenceRate = Math.max(0, rate); renderNeuralStatus(); }
 function setNeuralTraining(active, rate) { trainingActive = active; trainingRate = Number.isFinite(Number(rate)) ? Math.max(0, Number(rate)) : 0; renderNeuralStatus(); }
@@ -714,6 +739,7 @@ function renderNeuralStatus() {
 function initNeuralVisualizer() {
   neuralCanvas = $('neural-canvas'); if (!neuralCanvas) return;
   neuralCtx = neuralCanvas.getContext('2d');
+  buildNeuralBrain();
   const resize = () => {
     const rect = neuralCanvas.getBoundingClientRect(), dpr = Math.min(window.devicePixelRatio || 1, 2);
     neuralWidth = Math.max(1, rect.width); neuralHeight = Math.max(1, rect.height);
@@ -725,21 +751,52 @@ function initNeuralVisualizer() {
 }
 function drawNeural(time) {
   if (!neuralCtx) return;
-  const ctx=neuralCtx,w=neuralWidth,h=neuralHeight; ctx.clearRect(0,0,w,h);
-  const nodes=neuralLayers.map((count,l)=>Array.from({length:count},(_,i)=>({x:8+l*(w-16)/4,y:h/2+(i-(count-1)/2)*Math.min(13,h/(count+1))})));
+  const ctx=neuralCtx,w=neuralWidth,h=neuralHeight;
+  ctx.clearRect(0,0,w,h);
   const active=trainingActive||inferenceActive, rate=trainingActive?trainingRate:inferenceRate;
   const energy=active?Math.min(1,.25+Math.log10(Math.max(1,rate))/5):.08;
-  ctx.lineWidth=.8;
-  for(let l=0;l<4;l++) for(const a of nodes[l]) for(const b of nodes[l+1]) {
-    ctx.strokeStyle='rgba(127,174,90,'+(.12+energy*.22)+')';ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();
+  const angle=neuralReducedMotion?-.12:time*.00016;
+  const ca=Math.cos(angle),sa=Math.sin(angle), tilt=.16*Math.sin(angle*.7);
+  const projected=neuralBrainNodes.map((p,i)=>{
+    const x=p.x*ca-p.z*sa, z=p.x*sa+p.z*ca;
+    const y=p.y*Math.cos(tilt)-z*Math.sin(tilt);
+    const depth=p.y*Math.sin(tilt)+z*Math.cos(tilt);
+    const perspective=1/(1.15+depth*.22);
+    return {x:w/2+x*w*.39*perspective,y:h/2+y*h*.43*perspective,
+      depth,scale:perspective,r:p.r,phase:p.phase,index:i};
+  });
+  // Fine neutral-grey wiring keeps the brain silhouette light rather than diagrammatic.
+  ctx.lineWidth=.65;
+  for(const [ia,ib] of neuralBrainEdges){
+    const a=projected[ia],b=projected[ib];
+    const alpha=.12+((a.depth+b.depth+2)/4)*.18+(active?energy*.08:0);
+    ctx.strokeStyle='rgba(126,133,126,'+alpha.toFixed(3)+')';
+    ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();
   }
-  const count=active?Math.min(12,2+Math.round(energy*10)):1;
-  for(let p=0;p<count;p++){
-    const progress=neuralReducedMotion?.5:((time*(.00012+energy*.00035)+p/count)%1),pos=progress*4,l=Math.min(3,Math.floor(pos)),t=pos-l;
-    const a=nodes[l][p%nodes[l].length],b=nodes[l+1][(p*3+1)%nodes[l+1].length],x=a.x+(b.x-a.x)*t,y=a.y+(b.y-a.y)*t;
-    ctx.beginPath();ctx.arc(x,y,active?2.1:1.3,0,Math.PI*2);ctx.fillStyle='rgba(86,129,47,'+(active?.9:.3)+')';ctx.fill();
+  // A subtle central fissure separates the two hemispheres.
+  ctx.strokeStyle='rgba(145,151,143,.24)';ctx.lineWidth=.7;
+  ctx.beginPath();ctx.moveTo(w/2,h*.18);ctx.bezierCurveTo(w*.47,h*.38,w*.53,h*.58,w/2,h*.82);ctx.stroke();
+  // Traveling green signals follow existing connections during inference/training.
+  const pulseCount=active?Math.min(16,4+Math.round(energy*12)):0;
+  for(let p=0;p<pulseCount;p++){
+    const progress=(time*(.00018+energy*.00035)+p/pulseCount)%1;
+    const edge=neuralBrainEdges[(p*37)%neuralBrainEdges.length];
+    const a=projected[edge[0]],b=projected[edge[1]];
+    const t=progress,x=a.x+(b.x-a.x)*t,y=a.y+(b.y-a.y)*t;
+    ctx.beginPath();ctx.arc(x,y,1.45,0,Math.PI*2);
+    ctx.fillStyle='rgba(86,129,47,.82)';ctx.fill();
   }
-  for(const layer of nodes) for(const n of layer){ctx.beginPath();ctx.arc(n.x,n.y,2.4,0,Math.PI*2);ctx.fillStyle=active?'#7fae5a':'#b9c9ad';ctx.fill();}
+  // Draw far nodes first; thin grey outlines and restrained size variation (±20%).
+  projected.sort((a,b)=>a.depth-b.depth);
+  for(const n of projected){
+    const radius=n.r*n.scale;
+    ctx.beginPath();ctx.arc(n.x,n.y,radius,0,Math.PI*2);
+    ctx.fillStyle=active?'rgba(255,255,255,.94)':'rgba(255,255,255,.82)';
+    ctx.fill();
+    ctx.lineWidth=.8;
+    ctx.strokeStyle='rgba(116,124,116,'+(.48+((n.depth+1)/2)*.28)+')';
+    ctx.stroke();
+  }
 }
 function animateNeural(time){if(!document.hidden)drawNeural(time);requestAnimationFrame(animateNeural);}
 
