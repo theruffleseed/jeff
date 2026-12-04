@@ -147,7 +147,12 @@
       return set(STATES.STARTING, 0.4, { error: lastError });
     }
     if (out.training && out.training.active) {
-      return set(STATES.TRAINING, 0.85, { degraded: healthState === "degraded" });
+      const replying = !!(out.inference && out.inference.active);
+      return set(STATES.TRAINING, 0.85, {
+        degraded: healthState === "degraded",
+        concurrent: replying,
+        label: replying ? "TRAINING · THINKING" : LABELS.training,
+      });
     }
     if (out.inference && out.inference.active) {
       return set(STATES.INFERENCE, 0.7, { degraded: healthState === "degraded" });
@@ -261,8 +266,9 @@
       if (!ctx) return;
       const palette = PALETTE[model.state] || PALETTE.idle;
       const active = model.state === "training" || model.state === "inference";
-      const inference = model.state === "inference";
+      const firing = !!(model.inference && model.inference.active);
       const offline = model.state === "offline";
+      const signalPalette = firing ? PALETTE.inference : palette;
       const energy = offline ? 0 : active ? model.activity : 0.08 + model.activity * 0.2;
 
       ctx.clearRect(0, 0, width, height);
@@ -311,33 +317,33 @@
       ctx.bezierCurveTo(width * 0.47, height * 0.38, width * 0.53, height * 0.58, width / 2, height * 0.82);
       ctx.stroke();
 
-      // travelling signals
+      // travelling signals (gold whenever inference is firing, even during training)
       const pulseCount = offline
         ? 0
         : Math.round(
             (active ? 6 + energy * 14 : 2) *
               (model.state === "training" ? 1.3 : 1) *
-              (inference ? 1.7 : 1)
+              (firing ? 1.7 : 1)
           );
       for (let p = 0; p < pulseCount; p++) {
-        const speed = (0.00012 + energy * 0.00045) * (inference ? 1.6 : 1);
+        const speed = (0.00012 + energy * 0.00045) * (firing ? 1.6 : 1);
         const progress = reduced ? (p + 0.5) / pulseCount : (time * speed + p / pulseCount) % 1;
         const edge = edges[(p * 37) % edges.length];
         const a = projected[edge[0]];
         const b = projected[edge[1]];
         const x = a.x + (b.x - a.x) * progress;
         const y = a.y + (b.y - a.y) * progress;
-        const radius = inference ? 1.95 : 1.5;
-        if (inference) {
+        const radius = firing ? 1.95 : 1.5;
+        if (firing) {
           // soft halo so the firing reads as a burst rather than a dot
           ctx.beginPath();
           ctx.arc(x, y, radius * 2.6, 0, TAU);
-          ctx.fillStyle = `rgba(${palette.accent},0.18)`;
+          ctx.fillStyle = `rgba(${signalPalette.accent},0.18)`;
           ctx.fill();
         }
         ctx.beginPath();
         ctx.arc(x, y, radius, 0, TAU);
-        ctx.fillStyle = `rgba(${palette.signal},${inference ? 0.95 : 0.85})`;
+        ctx.fillStyle = `rgba(${signalPalette.signal},${firing ? 0.95 : 0.85})`;
         ctx.fill();
       }
 
@@ -359,9 +365,9 @@
         ctx.stroke();
         if (activation > 0.55) {
           ctx.beginPath();
-          ctx.arc(n.x, n.y, radius + (inference ? 1.4 : 0.8), 0, TAU);
-          ctx.strokeStyle = `rgba(${palette.accent},${(activation * (inference ? 0.55 : 0.35)).toFixed(3)})`;
-          ctx.lineWidth = inference ? 1.1 : 0.8;
+          ctx.arc(n.x, n.y, radius + (firing ? 1.4 : 0.8), 0, TAU);
+          ctx.strokeStyle = `rgba(${signalPalette.accent},${(activation * (firing ? 0.55 : 0.35)).toFixed(3)})`;
+          ctx.lineWidth = firing ? 1.1 : 0.8;
           ctx.stroke();
         }
       }

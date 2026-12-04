@@ -750,6 +750,9 @@ function detailFor(view) {
     if (t.step != null && t.totalSteps != null) parts.push('step ' + fmt(t.step) + ' / ' + fmt(t.totalSteps));
     if (t.progressPercent != null) parts.push(t.progressPercent.toFixed(1) + '%');
     if (t.estimatedRemainingSeconds != null) parts.push('ETA ' + fmtEta(Math.round(t.estimatedRemainingSeconds)));
+    if (view.inference && view.inference.active) {
+      parts.push('reply ' + fmt(Math.round(view.inference.tokensPerSecond)) + ' tok/s');
+    }
     return parts.length ? parts.join(' · ') : 'training';
   }
   if (view.inference && view.inference.active) {
@@ -777,10 +780,11 @@ function renderOperational() {
     $('neural-state').textContent = view.label;
     $('neural-state').dataset.state = view.state;
   }
-  const speed = view.state === 'training'
-    ? ((view.training && view.training.tokensPerSecond) || 0)
-    : view.state === 'inference'
-      ? ((view.inference && view.inference.tokensPerSecond) || 0)
+  const firing = !!(view.inference && view.inference.active);
+  const speed = firing
+    ? ((view.inference && view.inference.tokensPerSecond) || 0)
+    : view.training && view.training.active
+      ? ((view.training && view.training.tokensPerSecond) || 0)
       : 0;
   if ($('neural-speed')) $('neural-speed').textContent = Math.round(speed).toLocaleString() + ' tok/s';
   if ($('neural-detail')) $('neural-detail').textContent = detailFor(view);

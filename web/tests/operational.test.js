@@ -89,6 +89,16 @@ test("training outranks inference but both remain visible", () => {
   assert.equal(view.state, "training");
   assert.equal(view.training.active, true);
   assert.equal(view.inference.active, true);
+  assert.equal(view.concurrent, true);
+  assert.match(view.label, /TRAINING/);
+  assert.match(view.label, /THINKING/);
+});
+
+test("training alone has no concurrent reply flag", () => {
+  const view = op.deriveState(status({ training: training() }), {});
+  assert.equal(view.state, "training");
+  assert.equal(view.concurrent, false);
+  assert.equal(view.label, "TRAINING");
 });
 
 test("error health wins over an active operation", () => {
