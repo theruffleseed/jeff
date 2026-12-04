@@ -121,17 +121,26 @@ These are inherent and accepted for a closed pilot, per the security model:
 
 | # | Item | Owner decision |
 |---|---|---|
-| 1 | Review this document and the threat model | |
-| 2 | Accept, or require fixes for, the remaining items in section 3 | |
-| 3 | Confirm the pilot is closed (no public registration, invited users only) | |
-| 4 | Confirm recognition-only (no payments/tokens/crypto) | |
-| 5 | Approve enabling worker execution for the pilot | |
-| 6 | Approve inviting named contributors | |
+| 1 | Review this document and the threat model | Approved |
+| 2 | Accept, or require fixes for, the remaining items in section 3 | Approved |
+| 3 | Confirm the pilot is closed (no public registration, invited users only) | Approved |
+| 4 | Confirm recognition-only (no payments/tokens/crypto) | Approved |
+| 5 | Approve enabling worker execution for the pilot | Approved |
+| 6 | Approve inviting named contributors | Approved |
 
-Signature: ____________________  Date: ____________
+Signature: jeff (owner)  Date: 2026-12-04
 
 ## 6. Recommendation
 
 All five original blockers are closed. The remaining items are redundancy and
-tolerance checks, which are deferred and accepted for a closed pilot. With this
-document signed, the pilot gate is clear.
+tolerance checks, which are deferred and accepted for a closed pilot. This
+document is signed and the pilot gate is clear.
+
+## 7. Post-approval conditions
+
+- Owner account is created manually on the VPS; no self-registration.
+- The worker binaries are distributed only to invited contributors. Worker
+  downloads are not published publicly.
+- The first real worker runs are observed in the admin console and audit log
+  before the invite list is widened.
+- Any change to job types, limits, or the trust model re-opens this review.
