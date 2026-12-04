@@ -57,6 +57,12 @@
     letter-spacing:.01em;
   }
 
+  /* Neural activity visualizer */
+  .neural-card { padding:10px 10px 9px; border:1px solid var(--pill-border); border-radius:13px; background:linear-gradient(145deg,#fbfdf8,#f4f8ef); }
+  .neural-canvas { display:block; width:100%; height:92px; }
+  .neural-foot { display:flex; justify-content:space-between; gap:8px; margin-top:3px; color:var(--muted); font-size:9px; letter-spacing:.06em; text-transform:uppercase; }
+  .neural-foot b { color:var(--pistachio-dark); font-weight:600; }
+
   /* Collapsible sections */
   .section { border-top:1px solid var(--line); }
   .section:first-of-type { border-top:0; }
@@ -415,6 +421,10 @@
       </span>
     </div>
     <div class="sub">Recursive Self Learning<br>Language Research Model</div>
+    <div class="neural-card" aria-label="Live neural network activity">
+      <canvas class="neural-canvas" id="neural-canvas" role="img" aria-label="Animated network showing model activity"></canvas>
+      <div class="neural-foot"><span id="neural-state">idle</span><b id="neural-speed">0 tok/s</b></div>
+    </div>
   </div>
 
   <div class="section open" data-section="model">
@@ -688,33 +698,71 @@ async function logout() {
   window.location.href = '/login';
 }
 
+let inferenceStreams = 0, inferenceActive = false, trainingRate = 0, inferenceRate = 0;
+let neuralCanvas, neuralCtx, neuralWidth = 0, neuralHeight = 0;
+const neuralReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const neuralLayers = [4, 6, 7, 6, 4];
+function setNeuralInference(active) { inferenceActive = active; renderNeuralStatus(); }
+function setNeuralRate(rate) { if (Number.isFinite(rate)) inferenceRate = Math.max(0, rate); renderNeuralStatus(); }
+function setNeuralTraining(active, rate) { trainingActive = active; trainingRate = Number.isFinite(Number(rate)) ? Math.max(0, Number(rate)) : 0; renderNeuralStatus(); }
+function renderNeuralStatus() {
+  const state = trainingActive ? 'training' : (inferenceActive ? 'thinking' : 'idle');
+  const rate = trainingActive ? trainingRate : (inferenceActive ? inferenceRate : 0);
+  if ($('neural-state')) $('neural-state').textContent = state;
+  if ($('neural-speed')) $('neural-speed').textContent = Math.round(rate).toLocaleString() + ' tok/s';
+}
+function initNeuralVisualizer() {
+  neuralCanvas = $('neural-canvas'); if (!neuralCanvas) return;
+  neuralCtx = neuralCanvas.getContext('2d');
+  const resize = () => {
+    const rect = neuralCanvas.getBoundingClientRect(), dpr = Math.min(window.devicePixelRatio || 1, 2);
+    neuralWidth = Math.max(1, rect.width); neuralHeight = Math.max(1, rect.height);
+    neuralCanvas.width = Math.round(neuralWidth*dpr); neuralCanvas.height = Math.round(neuralHeight*dpr);
+    neuralCtx.setTransform(dpr,0,0,dpr,0,0); drawNeural(0);
+  };
+  new ResizeObserver(resize).observe(neuralCanvas); resize();
+  if (!neuralReducedMotion) requestAnimationFrame(animateNeural);
+}
+function drawNeural(time) {
+  if (!neuralCtx) return;
+  const ctx=neuralCtx,w=neuralWidth,h=neuralHeight; ctx.clearRect(0,0,w,h);
+  const nodes=neuralLayers.map((count,l)=>Array.from({length:count},(_,i)=>({x:8+l*(w-16)/4,y:h/2+(i-(count-1)/2)*Math.min(13,h/(count+1))})));
+  const active=trainingActive||inferenceActive, rate=trainingActive?trainingRate:inferenceRate;
+  const energy=active?Math.min(1,.25+Math.log10(Math.max(1,rate))/5):.08;
+  ctx.lineWidth=.8;
+  for(let l=0;l<4;l++) for(const a of nodes[l]) for(const b of nodes[l+1]) {
+    ctx.strokeStyle='rgba(127,174,90,'+(.12+energy*.22)+')';ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();
+  }
+  const count=active?Math.min(12,2+Math.round(energy*10)):1;
+  for(let p=0;p<count;p++){
+    const progress=neuralReducedMotion?.5:((time*(.00012+energy*.00035)+p/count)%1),pos=progress*4,l=Math.min(3,Math.floor(pos)),t=pos-l;
+    const a=nodes[l][p%nodes[l].length],b=nodes[l+1][(p*3+1)%nodes[l+1].length],x=a.x+(b.x-a.x)*t,y=a.y+(b.y-a.y)*t;
+    ctx.beginPath();ctx.arc(x,y,active?2.1:1.3,0,Math.PI*2);ctx.fillStyle='rgba(86,129,47,'+(active?.9:.3)+')';ctx.fill();
+  }
+  for(const layer of nodes) for(const n of layer){ctx.beginPath();ctx.arc(n.x,n.y,2.4,0,Math.PI*2);ctx.fillStyle=active?'#7fae5a':'#b9c9ad';ctx.fill();}
+}
+function animateNeural(time){if(!document.hidden)drawNeural(time);requestAnimationFrame(animateNeural);}
+
 async function streamGen(payload, onDelta) {
-  const res = await fetch('api/generate_stream', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload)
-  });
-  if (!res.ok || !res.body) throw new Error('stream failed: ' + res.status);
-  const reader = res.body.getReader();
-  const dec = new TextDecoder();
-  let buf = '';
-  let doneEvent = null;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buf += dec.decode(value, { stream: true });
-    let idx;
-    while ((idx = buf.indexOf('\n\n')) >= 0) {
-      const frame = buf.slice(0, idx); buf = buf.slice(idx + 2);
-      for (const line of frame.split('\n')) {
-        if (!line.startsWith('data: ')) continue;
-        const evt = JSON.parse(line.slice(6));
-        if (evt.delta) onDelta(evt.delta);
-        if (evt.done) doneEvent = evt;
+  inferenceStreams += 1; setNeuralInference(true);
+  try {
+    const res = await fetch('api/generate_stream', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+    if (!res.ok || !res.body) throw new Error('stream failed: '+res.status);
+    const reader=res.body.getReader(),dec=new TextDecoder();let buf='',doneEvent=null;
+    while(true){
+      const {done,value}=await reader.read();if(done)break;buf+=dec.decode(value,{stream:true});let idx;
+      while((idx=buf.indexOf('\n\n'))>=0){
+        const frame=buf.slice(0,idx);buf=buf.slice(idx+2);
+        for(const line of frame.split('\n')){
+          if(!line.startsWith('data: '))continue;const evt=JSON.parse(line.slice(6));
+          if(evt.tokens_generated!=null&&evt.elapsed_ms!=null)setNeuralRate(evt.elapsed_ms>0?evt.tokens_generated*1000/evt.elapsed_ms:0);
+          if(evt.delta)onDelta(evt.delta);
+          if(evt.done){doneEvent=evt;setNeuralRate(evt.elapsed_ms>0?evt.tokens*1000/evt.elapsed_ms:0);}
+        }
       }
     }
-  }
-  return doneEvent;
+    return doneEvent;
+  } finally {inferenceStreams=Math.max(0,inferenceStreams-1);setNeuralInference(inferenceStreams>0);}
 }
 
 async function sendChat() {
@@ -814,13 +862,13 @@ async function pollTraining() {
     const r = await fetch('api/training?t=' + Date.now(), { cache: 'no-store' });
     const d = await r.json();
     if (!d || !d.run) {
-      trainingActive = false;
+      setNeuralTraining(false, 0);
       $('t-run').textContent = 'no active run';
       $('t-status').textContent = 'idle';
       $('t-status').className = 'train-status';
       return;
     }
-    trainingActive = d.status === 'training';
+    setNeuralTraining(d.status === 'training', d.tokens_per_sec || 0);
     $('t-run').textContent = d.run;
     $('t-status').textContent = d.status;
     $('t-status').className = 'train-status ' + (d.status || '');
@@ -846,6 +894,7 @@ function pollAll() {
   if (pollTick++ % 5 === 0) checkStatus();
 }
 
+initNeuralVisualizer();
 checkStatus();
 loadRegistry();
 pollAll();
