@@ -1027,6 +1027,18 @@ impl Db {
         Ok(inserted == 1)
     }
 
+    pub fn job_result_metrics(&self, job_id: &str) -> Result<Option<String>> {
+        let conn = self.conn.lock().expect("database mutex poisoned");
+        conn.query_row(
+            "SELECT metrics_json FROM job_results WHERE job_id = ?1
+             ORDER BY created_at DESC LIMIT 1",
+            [job_id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(Into::into)
+    }
+
     pub fn verify_result(&self, job_id: &str, passed: bool, now: i64) -> Result<i64> {
         type VerificationRow = (
             String,

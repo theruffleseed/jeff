@@ -1284,6 +1284,14 @@ fn default_model_id() -> String {
 struct EvalSplit {
     manifest_sha256: String,
     shards: Vec<EvalShard>,
+    #[serde(default)]
+    reference: Option<EvalReference>,
+}
+
+#[derive(Deserialize)]
+struct EvalReference {
+    windows: usize,
+    sample_sha256: String,
 }
 
 #[derive(Deserialize)]
@@ -1411,6 +1419,15 @@ fn admin_create_eval_job(req: &Request, state: &AppState) -> Response {
             "executor_sha256": catalog.executor_sha256,
             "dataset_manifest_sha256": split.manifest_sha256,
             "dataset_shards": shards,
+            "expected_windows": split
+                .reference
+                .as_ref()
+                .map(|reference| reference.windows)
+                .unwrap_or(body.windows),
+            "expected_sample_sha256": split
+                .reference
+                .as_ref()
+                .map(|reference| reference.sample_sha256.clone()),
         }),
         requirements: Requirements {
             cpu_cores: 2,
@@ -1464,6 +1481,58 @@ struct VerifyBody {
     passed: bool,
 }
 
+fn verify_eval_result(state: &AppState, job_id: &str) -> Result<(), String> {
+    let manifest_json = state
+        .db
+        .job_manifest(job_id)
+        .map_err(|error| error.to_string())?
+        .ok_or_else(|| "job not found".to_string())?;
+    let manifest: Manifest =
+        serde_json::from_str(&manifest_json).map_err(|error| error.to_string())?;
+    if manifest.job_type != "eval.v1" {
+        return Ok(());
+    }
+
+    let metrics_json = state
+        .db
+        .job_result_metrics(job_id)
+        .map_err(|error| error.to_string())?
+        .ok_or_else(|| "no result to verify".to_string())?;
+    let result: Value =
+        serde_json::from_str(&metrics_json).map_err(|error| error.to_string())?;
+
+    if let Some(expected) = manifest.config["expected_windows"].as_u64() {
+        if result["metrics"]["windows"].as_u64() != Some(expected) {
+            return Err("sample window count does not match the reference".into());
+        }
+    }
+    if let Some(expected) = manifest.config["expected_sample_sha256"].as_str() {
+        if result["metrics"]["sample_sha256"].as_str() != Some(expected) {
+            return Err("sample digest does not match the reference".into());
+        }
+    }
+    if result["split"].as_str() != manifest.config["split"].as_str() {
+        return Err("result split does not match the job".into());
+    }
+    if result["model_sha256"].as_str()
+        != manifest.model.as_ref().map(|model| model.artifact_sha256.as_str())
+    {
+        return Err("result model hash does not match the job".into());
+    }
+    if let Some(expected) = manifest.config["tokenizer_sha256"].as_str() {
+        if result["tokenizer_sha256"].as_str() != Some(expected) {
+            return Err("result tokenizer hash does not match the job".into());
+        }
+    }
+    let bits_per_byte = result["metrics"]["bits_per_byte"]
+        .as_f64()
+        .ok_or_else(|| "result is missing bits_per_byte".to_string())?;
+    if !bits_per_byte.is_finite() || bits_per_byte <= 0.0 || bits_per_byte >= 20.0 {
+        return Err("bits_per_byte is outside the plausible range".into());
+    }
+    Ok(())
+}
+
 fn admin_verify_job(req: &Request, state: &AppState, job_id: &str) -> Response {
     let admin = match require_admin(req, state) {
         Ok(admin) => admin,
@@ -1476,6 +1545,20 @@ fn admin_verify_job(req: &Request, state: &AppState, job_id: &str) -> Response {
         Ok(body) => body,
         Err(response) => return response,
     };
+    if body.passed {
+        if let Err(reason) = verify_eval_result(state, job_id) {
+            audit(
+                state,
+                Some(&admin.id),
+                "job_verification_failed",
+                "job",
+                Some(job_id),
+                json!({"reason": reason}),
+                req,
+            );
+            return Response::error(409, "verification_failed", &reason);
+        }
+    }
     let verified_seconds = match state.db.verify_result(job_id, body.passed, auth::now()) {
         Ok(seconds) => seconds,
         Err(error) => return Response::error(409, "invalid_result", &error.to_string()),

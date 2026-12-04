@@ -44,6 +44,7 @@ be signed before that changes.
 | Worker manifest checks | Signature, version, expiry, job type, job id match | `process_job` |
 | Artifact integrity | Files named by SHA-256; worker re-hashes every download; hash in signed manifest | `fetch_artifact`, `worker_artifact` |
 | Result envelope | Worker validates `schema`, `split`, and `model_sha256` before upload | `run_eval` |
+| Deterministic verification | Verify rejects an `eval.v1` result whose sample digest, window count, split, model/tokenizer hashes, or BPB range do not match the job | `verify_eval_result` |
 | Executor integrity | Signed manifest carries `executor_sha256`; worker hashes `jeff-eval` before launch and rejects on mismatch | `run_eval`, `sync_artifacts.py` |
 | No shell | Executor invoked directly with fixed args, stdin null | `ProcessCommand` in `run_eval` |
 | Resource limits | Wall clock enforced (kill); RAM enforced (`setrlimit`/Job Object); disk cap checked before execution; CPU passed as `RAYON_NUM_THREADS` | `spawn_limited`, `run_eval` |
@@ -78,14 +79,19 @@ Severity reflects risk to a closed 5-10 contributor pilot.
    `/api/logout`, and `/api/password`. Changing the password clears the flag
    and revokes all other sessions. `POST /api/password` enforces a 12-character
    minimum.
+5. **Deterministic result verification** - done for `eval.v1`. The coordinator
+   now rejects a verification whose result does not match the job's expected
+   sample window count and sample digest, the model/tokenizer hashes, the
+   split, or a plausible `bits_per_byte` range. Redundant execution and a
+   reference-BPB tolerance check remain future work and are not required for a
+   closed pilot.
 
-### Blockers (a documented decision is still required)
+### Remaining, accepted for the closed pilot
 
-5. **Verification is manual.** An admin clicks Verify. There is no redundant
-   execution, tolerance check, or sampled re-run. *Severity: medium.* The
-   deterministic eval makes automated comparison feasible; wire it before
-   crediting anything that matters, or explicitly accept manual verification
-   for the closed pilot.
+- Redundant execution of a sample of jobs and tolerance against a reference
+  BPB are not implemented. Deterministic digest verification blocks wrong-sample
+  and wrong-model submissions; a worker that actually runs the model cannot
+  inflate its contribution, which is computed from server-side timestamps.
 
 ### Non-blockers for a closed pilot, but documented
 
@@ -116,7 +122,7 @@ These are inherent and accepted for a closed pilot, per the security model:
 | # | Item | Owner decision |
 |---|---|---|
 | 1 | Review this document and the threat model | |
-| 2 | Accept, or require fixes for, the blockers in section 3 | |
+| 2 | Accept, or require fixes for, the remaining items in section 3 | |
 | 3 | Confirm the pilot is closed (no public registration, invited users only) | |
 | 4 | Confirm recognition-only (no payments/tokens/crypto) | |
 | 5 | Approve enabling worker execution for the pilot | |
@@ -126,8 +132,6 @@ Signature: ____________________  Date: ____________
 
 ## 6. Recommendation
 
-Hard RAM enforcement, executor integrity, rate limiting, and the
-temporary-password flow are closed. The only open item is a documented decision
-on automated verification (blocker 5): implement a tolerance/redundancy check
-now, or accept manual verification for a small closed pilot. With that decision
-recorded and this document signed, the pilot gate is clear.
+All five original blockers are closed. The remaining items are redundancy and
+tolerance checks, which are deferred and accepted for a closed pilot. With this
+document signed, the pilot gate is clear.

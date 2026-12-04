@@ -40,16 +40,47 @@ def store(path: Path, out: Path) -> str:
     return digest
 
 
-def split_record(split_dir: Path, out: Path) -> dict:
+def fixed_indices(length: int, count: int) -> list[int]:
+    if length <= 0:
+        return []
+    if count <= 0 or count >= length:
+        return list(range(length))
+    if count == 1:
+        return [0]
+    step = (length - 1) / (count - 1)
+    indices: list[int] = []
+    last = None
+    for i in range(count):
+        value = int(i * step)
+        if value != last:
+            indices.append(value)
+            last = value
+    return indices
+
+
+def indices_sha256(indices: list[int]) -> str:
+    payload = ",".join(str(index) for index in indices)
+    return hashlib.sha256(payload.encode("ascii")).hexdigest()
+
+
+def split_record(split_dir: Path, out: Path, context: int, windows: int) -> dict:
     manifest_path = split_dir / "manifest.json"
     manifest = json.loads(manifest_path.read_text())
     shards = []
+    usable_windows = 0
     for name in manifest.get("shards", []):
         shard_path = split_dir / name
         shards.append({"name": name, "sha256": store(shard_path, out)})
+        tokens = shard_path.stat().st_size // 2
+        usable_windows += max(0, tokens - context)
+    indices = fixed_indices(usable_windows, windows)
     return {
         "manifest_sha256": store(manifest_path, out),
         "shards": shards,
+        "reference": {
+            "windows": len(indices),
+            "sample_sha256": indices_sha256(indices),
+        },
     }
 
 
@@ -60,6 +91,8 @@ def main() -> None:
     parser.add_argument("--out", default=Path("data/artifacts"), type=Path)
     parser.add_argument("--splits", default="validation,test")
     parser.add_argument("--model-id", default="jeff-v3")
+    parser.add_argument("--context", type=int, default=256)
+    parser.add_argument("--windows", type=int, default=512)
     parser.add_argument(
         "--executor",
         action="append",
@@ -121,7 +154,9 @@ def main() -> None:
         split_dir = args.data / split
         if not (split_dir / "manifest.json").exists():
             raise SystemExit(f"missing split manifest: {split_dir}")
-        catalog["splits"][split] = split_record(split_dir, out)
+        catalog["splits"][split] = split_record(
+            split_dir, out, args.context, args.windows
+        )
 
     catalog_path = out / "eval_v1.json"
     temporary = out / "eval_v1.json.tmp"
