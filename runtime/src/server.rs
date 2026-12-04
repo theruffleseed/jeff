@@ -5,8 +5,9 @@ use candle_core::{Device, Tensor};
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::Arc;
-use std::time::Instant;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use crate::auth::{Credentials, Sessions};
 use crate::model::TinyTransformer;
@@ -51,9 +52,24 @@ pub struct ServerState {
     pub tokenizer_name: String,
     pub credentials: Credentials,
     pub sessions: Sessions,
+    pub telemetry: Mutex<Telemetry>,
+    pub started_at: Instant,
+}
+
+/// Live inference telemetry shared across request threads.
+#[derive(Default)]
+pub struct Telemetry {
+    pub inference_active: u32,
+    pub last_tokens_generated: u64,
+    pub last_tokens_per_second: f64,
+    pub last_elapsed_ms: u128,
+    pub last_inference_at: Option<u64>,
+    pub last_error: Option<String>,
 }
 
 const SESSION_TTL_SECS: u64 = 60 * 60 * 12;
+/// A training status file this old is treated as stale, not active.
+const TRAINING_STALE_SECS: u64 = 120;
 
 impl ServerState {
     pub fn new(
@@ -72,8 +88,219 @@ impl ServerState {
             tokenizer_name,
             credentials,
             sessions: Sessions::new(SESSION_TTL_SECS),
+            telemetry: Mutex::new(Telemetry::default()),
+            started_at: Instant::now(),
         }
     }
+}
+
+fn now_epoch() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// Format a Unix epoch second as an ISO-8601 UTC timestamp.
+fn iso8601(epoch: u64) -> String {
+    let days = (epoch / 86_400) as i64;
+    let secs = (epoch % 86_400) as u32;
+    let (year, month, day) = civil_from_days(days);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
+        secs / 3600,
+        (secs % 3600) / 60,
+        secs % 60
+    )
+}
+
+/// Days since 1970-01-01 to civil date (Howard Hinnant's algorithm).
+fn civil_from_days(days: i64) -> (i64, u32, u32) {
+    let z = days + 719_468;
+    let era = (if z >= 0 { z } else { z - 146_096 }) / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    (if month <= 2 { y + 1 } else { y }, month as u32, day as u32)
+}
+
+fn mark_inference_start(state: &ServerState) {
+    if let Ok(mut t) = state.telemetry.lock() {
+        t.inference_active = t.inference_active.saturating_add(1);
+        t.last_error = None;
+    }
+}
+
+fn mark_inference_progress(state: &ServerState, tokens: u64, elapsed_ms: u64) {
+    if let Ok(mut t) = state.telemetry.lock() {
+        t.last_tokens_generated = tokens;
+        t.last_elapsed_ms = elapsed_ms as u128;
+        t.last_tokens_per_second = if elapsed_ms > 0 {
+            tokens as f64 * 1000.0 / elapsed_ms as f64
+        } else {
+            0.0
+        };
+    }
+}
+
+fn mark_inference_end(state: &ServerState) {
+    if let Ok(mut t) = state.telemetry.lock() {
+        t.inference_active = t.inference_active.saturating_sub(1);
+        t.last_inference_at = Some(now_epoch());
+    }
+}
+
+fn mark_inference_error(state: &ServerState, message: &str) {
+    if let Ok(mut t) = state.telemetry.lock() {
+        t.last_error = Some(message.to_string());
+    }
+}
+
+/// Decrements the active-inference counter on every exit path.
+struct InferenceGuard<'a>(&'a ServerState);
+
+impl<'a> Drop for InferenceGuard<'a> {
+    fn drop(&mut self) {
+        mark_inference_end(self.0);
+    }
+}
+
+/// Read `training_status.json` into a normalized, staleness-aware object.
+fn training_snapshot() -> serde_json::Value {
+    let path = Path::new("training_status.json");
+    let text = std::fs::read_to_string(path).ok();
+    let parsed: Option<serde_json::Value> = text
+        .as_deref()
+        .and_then(|body| serde_json::from_str(body).ok());
+    let mtime = std::fs::metadata(path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+
+    let Some(value) = parsed else {
+        return serde_json::Value::Null;
+    };
+    let run = value.get("run").and_then(|v| v.as_str());
+    let status = value
+        .get("status")
+        .and_then(|v| v.as_str())
+        .unwrap_or("idle");
+    if run.is_none() && status == "idle" {
+        return serde_json::Value::Null;
+    }
+
+    let age = if mtime > 0 {
+        now_epoch().saturating_sub(mtime)
+    } else {
+        u64::MAX
+    };
+    let stale = status == "training" && age > TRAINING_STALE_SECS;
+    let active = status == "training" && !stale;
+
+    let step = value.get("step").and_then(|v| v.as_u64());
+    let total = value.get("max_steps").and_then(|v| v.as_u64());
+    let progress_percent = value
+        .get("progress")
+        .and_then(|v| v.as_f64())
+        .map(|p| (p * 100.0 * 100.0).round() / 100.0)
+        .or_else(|| match (step, total) {
+            (Some(s), Some(t)) if t > 0 => {
+                Some((s as f64 * 100.0 * 100.0 / t as f64).round() / 100.0)
+            }
+            _ => None,
+        });
+
+    serde_json::json!({
+        "active": active,
+        "stale": stale,
+        "status": status,
+        "run": run,
+        "step": step,
+        "total_steps": total,
+        "progress_percent": progress_percent,
+        "tokens_per_second": value.get("tokens_per_sec").and_then(|v| v.as_f64()),
+        "elapsed_seconds": value.get("elapsed_sec").and_then(|v| v.as_f64()),
+        "estimated_remaining_seconds": value.get("eta_sec").and_then(|v| v.as_u64()),
+        "updated_at": value
+            .get("updated_at")
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
+            .unwrap_or_else(|| iso8601(if mtime > 0 { mtime } else { now_epoch() })),
+        "snapshot_age_seconds": if mtime > 0 { Some(age) } else { None },
+    })
+}
+
+fn operational_json(state: &ServerState) -> String {
+    let now = now_epoch();
+    let training = training_snapshot();
+    let training_active = training
+        .get("active")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let training_stale = training
+        .get("stale")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+
+    let (inference_active, tokens_generated, tokens_per_second, elapsed_ms, last_error, last_at) = {
+        let t = state.telemetry.lock().unwrap_or_else(|e| e.into_inner());
+        (
+            t.inference_active,
+            t.last_tokens_generated,
+            t.last_tokens_per_second,
+            t.last_elapsed_ms as u64,
+            t.last_error.clone(),
+            t.last_inference_at,
+        )
+    };
+
+    let (health_state, health_error) = if training_stale {
+        ("degraded", Some("training status is stale".to_string()))
+    } else if last_error.is_some() {
+        ("degraded", last_error.clone())
+    } else {
+        ("healthy", None)
+    };
+
+    let operation_type = if training_active {
+        "training"
+    } else if inference_active > 0 {
+        "inference"
+    } else {
+        "idle"
+    };
+
+    serde_json::json!({
+        "runtime": {
+            "state": "online",
+            "healthy": health_state == "healthy",
+            "model": state.model_name,
+            "version": env!("CARGO_PKG_VERSION"),
+            "uptime_seconds": state.started_at.elapsed().as_secs(),
+            "last_heartbeat": iso8601(now),
+        },
+        "operation": {
+            "type": operation_type,
+            "state": if training_active || inference_active > 0 { "running" } else { "idle" },
+        },
+        "training": training,
+        "inference": {
+            "active": inference_active > 0,
+            "tokens_generated": tokens_generated,
+            "tokens_per_second": (tokens_per_second * 100.0).round() / 100.0,
+            "elapsed_ms": elapsed_ms,
+            "last_completed_at": last_at.map(iso8601),
+        },
+        "health": { "state": health_state, "last_error": health_error },
+        "updated_at": iso8601(now),
+    })
+    .to_string()
 }
 
 pub fn run_server(state: Arc<ServerState>, port: u16) -> Result<()> {
@@ -123,6 +350,17 @@ fn handle_connection(mut stream: TcpStream, state: &ServerState) -> Result<()> {
             } else {
                 write_all(&mut stream, &serve_login())
             }
+        }
+        ("GET", "/health") => {
+            let body = serde_json::json!({
+                "ok": true,
+                "service": "jeff-runtime",
+                "model": state.model_name,
+                "version": env!("CARGO_PKG_VERSION"),
+                "uptime_seconds": state.started_at.elapsed().as_secs(),
+            })
+            .to_string();
+            return write_all(&mut stream, &json_response(&body));
         }
         ("POST", "/api/login") => {
             let req: LoginRequest = match parse_body(&request) {
@@ -176,6 +414,10 @@ fn handle_connection(mut stream: TcpStream, state: &ServerState) -> Result<()> {
             &mut stream,
             &serve_script(include_bytes!("../../web/asciify-chat.js")),
         ),
+        ("GET", "/operational.js") => write_all(
+            &mut stream,
+            &serve_script(include_bytes!("../../web/operational.js")),
+        ),
         ("GET", "/fonts/OpenMono-Regular.woff2") => write_all(
             &mut stream,
             &serve_font(include_bytes!("../../web/fonts/OpenMono-Regular.woff2")),
@@ -207,6 +449,9 @@ fn handle_connection(mut stream: TcpStream, state: &ServerState) -> Result<()> {
         }
         ("GET", "/api/models") => write_all(&mut stream, &json_response(&models_json(state))),
         ("GET", "/api/training") => write_all(&mut stream, &json_response(&training_json())),
+        ("GET", "/api/operational") => {
+            write_all(&mut stream, &json_response(&operational_json(state)))
+        }
         ("POST", "/api/generate") => {
             let req: GenerateRequest = match parse_body(&request) {
                 Ok(r) => r,
@@ -424,10 +669,24 @@ fn generate(state: &ServerState, req: &GenerateRequest) -> Result<GenerateRespon
     });
     let mut rng = Rng::new(seed);
 
+    mark_inference_start(state);
+    let _guard = InferenceGuard(state);
+
     for _ in 0..max_tokens {
-        let logits = next_logits(state, &tokens)?;
+        let logits = match next_logits(state, &tokens) {
+            Ok(logits) => logits,
+            Err(error) => {
+                mark_inference_error(state, "inference failed");
+                return Err(error);
+            }
+        };
         let next = sample_token(&logits, temperature, top_k, &mut rng);
         tokens.push(next);
+        mark_inference_progress(
+            state,
+            tokens.len().saturating_sub(prompt_len) as u64,
+            start.elapsed().as_millis() as u64,
+        );
     }
 
     let text = decode_ids(state, &tokens);
@@ -471,11 +730,20 @@ fn generate_stream(
     )?;
     stream.flush()?;
 
+    mark_inference_start(state);
+    let _guard = InferenceGuard(state);
+
     let mut prev = decode_ids(state, &tokens);
     let mut sent = 0usize;
 
     for _ in 0..max_tokens {
-        let logits = next_logits(state, &tokens)?;
+        let logits = match next_logits(state, &tokens) {
+            Ok(logits) => logits,
+            Err(error) => {
+                mark_inference_error(state, "inference failed");
+                return Err(error);
+            }
+        };
         let next = sample_token(&logits, temperature, top_k, &mut rng);
         tokens.push(next);
         sent += 1;
@@ -488,10 +756,12 @@ fn generate_stream(
         };
         prev = full;
 
+        let elapsed_ms = start.elapsed().as_millis() as u64;
+        mark_inference_progress(state, sent as u64, elapsed_ms);
         let event = serde_json::json!({
             "delta": delta,
             "tokens_generated": sent,
-            "elapsed_ms": start.elapsed().as_millis(),
+            "elapsed_ms": elapsed_ms,
         })
         .to_string();
         if write_sse(stream, &event).is_err() {
@@ -549,15 +819,42 @@ fn models_json(state: &ServerState) -> String {
 
 fn training_json() -> String {
     let path = std::path::Path::new("training_status.json");
-    match std::fs::read_to_string(path) {
-        Ok(text) if serde_json::from_str::<serde_json::Value>(&text).is_ok() => text,
-        _ => serde_json::json!({
+    let idle = || {
+        serde_json::json!({
             "run": null,
             "status": "idle",
             "updated_at": null,
         })
-        .to_string(),
+        .to_string()
+    };
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return idle();
+    };
+    let Ok(mut value) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return idle();
+    };
+    let mtime = std::fs::metadata(path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let age = if mtime > 0 {
+        now_epoch().saturating_sub(mtime)
+    } else {
+        u64::MAX
+    };
+    let status = value
+        .get("status")
+        .and_then(|v| v.as_str())
+        .unwrap_or("idle");
+    if status == "training" && age > TRAINING_STALE_SECS {
+        if let Some(object) = value.as_object_mut() {
+            object.insert("status".into(), serde_json::Value::String("stale".into()));
+            object.insert("stale_seconds".into(), serde_json::Value::from(age));
+        }
     }
+    value.to_string()
 }
 
 fn serve_html() -> Vec<u8> {

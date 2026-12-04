@@ -1,6 +1,6 @@
 //! Tiny decoder-only Transformer implemented in Candle.
 
-use candle_core::{DType, Device, Module, Result, Tensor, D};
+use candle_core::{DType, Module, Result, Tensor, D};
 use candle_nn::{linear_no_bias, LayerNorm, Linear, VarBuilder};
 use serde::Deserialize;
 
