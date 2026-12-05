@@ -39,6 +39,19 @@ class ModelConfig:
             dropout=0.1,
         )
 
+    @classmethod
+    def v5(cls) -> ModelConfig:
+        """~10M-parameter scaling candidate (7 layers, width 320)."""
+        return cls(
+            vocab_size=4096,
+            context_length=256,
+            n_layers=7,
+            n_heads=4,
+            d_model=320,
+            d_ff=1280,
+            dropout=0.1,
+        )
+
 
 class CausalSelfAttention(nn.Module):
     def __init__(self, config: ModelConfig) -> None:

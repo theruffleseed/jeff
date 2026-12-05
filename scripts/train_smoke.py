@@ -17,7 +17,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--data-dir", default="data/wikitext103/bpe")
     parser.add_argument("--output-dir", default="runs/smoke")
-    parser.add_argument("--model", choices=["control", "baseline"], default="control")
+    parser.add_argument("--model", choices=["control", "baseline", "v5"], default="control")
     parser.add_argument("--tokenizer", default=None, help="tokenizer.json for bits/byte validation")
     parser.add_argument("--max-steps", type=int, default=100)
     parser.add_argument("--micro-batch-size", type=int, default=4)
@@ -27,7 +27,9 @@ def main():
                         help="checkpoint path to resume from")
     args = parser.parse_args()
 
-    model_config = ModelConfig.control() if args.model == "control" else ModelConfig()
+    model_config = ModelConfig.control() if args.model == "control" else (
+        ModelConfig.v5() if args.model == "v5" else ModelConfig()
+    )
 
     tokenizer = load_tokenizer(args.tokenizer) if args.tokenizer else None
 
