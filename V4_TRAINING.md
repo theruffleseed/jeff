@@ -16,9 +16,30 @@ Started 2026-12-04 with explicit owner approval. V3 artifacts are untouched.
 | Threads | 3 (OMP/MKL/OPENBLAS capped to protect live serving) |
 | Throughput | ~1,200 tok/s at 3 threads |
 | ETA | ~36 h |
-| Launcher | `/home/jeff/training/launch_v4.sh` |
+| Launcher | `/home/jeff/training/launch_v4.sh` (auto-resumes the latest checkpoint) |
 | Services | `jeff-training`, `jeff-progress` |
 | Status file | `/home/jeff/app/training_status.json` |
+
+## Restart safety (2026-12-05 incident)
+
+At `2026-12-05 06:12:10` the daily **unattended-upgrades** security run
+(libssl/openssl/libtiff/rsyslog) plus **needrestart** restarted a set of
+services, including `jeff-training`. The service came back up, but the launcher
+had no `--resume`, so it restarted from **step 0** and lost the run's progress
+(it had reached ~step 14,600).
+
+Two fixes are now in place:
+
+1. **Auto-resume** in `launch_v4.sh`: it resumes from the latest
+   `checkpoint_*.pt`, so any restart (upgrades, host events, crash) continues
+   instead of resetting.
+2. **needrestart exemption**: `$nrconf{override_rc}{qr(^jeff-training\.service$)} = 0;`
+   in `/etc/needrestart/needrestart.conf` tells needrestart this service does
+   not need a library-driven restart.
+
+If training ever restarts, confirm the journal shows
+`auto-resume from .../checkpoint_XXXXXX.pt` and that the step continues rather
+than resetting.
 
 ## Monitor
 
@@ -30,12 +51,11 @@ cat /home/jeff/app/training_status.json
 
 ## Resume after interruption
 
-`train_smoke.py` supports `--resume`. Add the latest checkpoint to the launcher:
+Resume is automatic: `launch_v4.sh` passes `--resume <latest checkpoint>` at
+start. To force a specific checkpoint, edit the launcher or restart with one.
 
 ```bash
-LATEST=$(ls /home/jeff/training/runs/baseline_full_v4/checkpoint_*.pt | sort | tail -1)
-# add: --resume "$LATEST" to launch_v4.sh
-systemctl restart jeff-training
+systemctl restart jeff-training   # resumes from the latest checkpoint
 ```
 
 ## Stop / rollback
@@ -53,3 +73,6 @@ The V3 service units are backed up on the VPS at
 - V3 is untouched: `runs/baseline_full_v3` and `artifacts/release_v3` are not modified.
 - V4 promotion is a separate owner decision. Audit it with the same deterministic
   harness as V3 (`scripts/audit_eval.py`) before any promotion.
+- The launcher backup before the auto-resume fix is on the VPS at
+  `/root/launch_v4.sh.bak-<timestamp>`; the needrestart config backup is
+  `/root/needrestart.conf.bak-<timestamp>`.
