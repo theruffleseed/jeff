@@ -182,6 +182,7 @@ class TinyTransformer(nn.Module):
         max_new_tokens: int,
         temperature: float = 1.0,
         top_k: int | None = None,
+        eos_id: int | None = None,
     ) -> torch.Tensor:
         for _ in range(max_new_tokens):
             idx_cond = idx[:, -self.config.context_length :]
@@ -195,5 +196,8 @@ class TinyTransformer(nn.Module):
             probs = F.softmax(logits, dim=-1)
             idx_next = torch.multinomial(probs, num_samples=1)
             idx = torch.cat((idx, idx_next), dim=1)
+
+            if eos_id is not None and bool((idx_next == eos_id).all()):
+                break
 
         return idx
