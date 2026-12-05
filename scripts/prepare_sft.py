@@ -198,6 +198,108 @@ YES_NO = [
     ("is the sun a planet", "No."),
 ]
 
+MORE_CAPITALS = [
+    ("Poland", "Warsaw"),
+    ("Netherlands", "Amsterdam"),
+    ("Belgium", "Brussels"),
+    ("Switzerland", "Bern"),
+    ("Austria", "Vienna"),
+    ("Ireland", "Dublin"),
+    ("Finland", "Helsinki"),
+    ("Denmark", "Copenhagen"),
+    ("Iceland", "Reykjavik"),
+    ("Russia", "Moscow"),
+    ("Ukraine", "Kyiv"),
+    ("Israel", "Jerusalem"),
+    ("Saudi Arabia", "Riyadh"),
+    ("South Africa", "Pretoria"),
+    ("Nigeria", "Abuja"),
+    ("Morocco", "Rabat"),
+    ("Vietnam", "Hanoi"),
+    ("Thailand", "Bangkok"),
+    ("Indonesia", "Jakarta"),
+    ("Philippines", "Manila"),
+    ("Malaysia", "Kuala Lumpur"),
+    ("Pakistan", "Islamabad"),
+    ("New Zealand", "Wellington"),
+    ("Chile", "Santiago"),
+    ("Peru", "Lima"),
+    ("Colombia", "Bogota"),
+    ("Cuba", "Havana"),
+    ("Hungary", "Budapest"),
+    ("Czechia", "Prague"),
+    ("Romania", "Bucharest"),
+]
+
+MORE_FACTS = [
+    ("how many days are in a week?", "7."),
+    ("how many months are in a year?", "12."),
+    ("how many hours are in a day?", "24."),
+    ("how many minutes are in an hour?", "60."),
+    ("how many legs does a dog have?", "4."),
+    ("how many legs does a spider have?", "8."),
+    ("what is the largest planet?", "Jupiter."),
+    ("what is the closest planet to the sun?", "Mercury."),
+    ("what is the largest ocean?", "The Pacific Ocean."),
+    ("what is the tallest mountain?", "Mount Everest."),
+    ("what is the longest river?", "The Nile."),
+    ("what is the freezing point of water?", "0 degrees Celsius."),
+    ("what is the boiling point of water?", "100 degrees Celsius."),
+    ("what is the chemical symbol for water?", "H2O."),
+    ("what is the chemical symbol for gold?", "Au."),
+    ("how many continents are there?", "7."),
+    ("how many colors are in a rainbow?", "7."),
+    ("what is the first month of the year?", "January."),
+    ("what is the last month of the year?", "December."),
+    ("what is the opposite of hot?", "Cold."),
+    ("what is the opposite of up?", "Down."),
+    ("what is the opposite of big?", "Small."),
+    ("what is the opposite of fast?", "Slow."),
+    ("what is the plural of cat?", "Cats."),
+    ("what is the plural of city?", "Cities."),
+    ("what sound does a cow make?", "It says moo."),
+    ("how many wheels does a car have?", "4."),
+    ("how many wheels does a bicycle have?", "2."),
+    ("what color is the sky on a clear day?", "Blue."),
+    ("what do bees make?", "Honey."),
+]
+
+MORE_SPELL = [
+    "chat",
+    "code",
+    "rust",
+    "python",
+    "token",
+    "train",
+    "brain",
+    "jeff",
+    "hello",
+    "world",
+    "model",
+    "simple",
+    "answer",
+    "friend",
+    "coffee",
+    "music",
+    "green",
+    "small",
+    "light",
+    "paper",
+]
+
+MORE_DEFINE = [
+    ("a computer", "A computer is a machine that processes information."),
+    ("the internet", "The internet is a global network of computers."),
+    ("a program", "A program is a set of instructions for a computer."),
+    ("data", "Data is information stored or processed by a computer."),
+    ("a language model", "A language model predicts the next token in text."),
+    ("software", "Software is the programs that run on a computer."),
+    ("hardware", "Hardware is the physical parts of a computer."),
+    ("a word", "A word is a unit of language."),
+    ("a sentence", "A sentence is a group of words that expresses a thought."),
+    ("a question", "A question is a sentence that asks for information."),
+]
+
 
 def build_pairs() -> list[dict]:
     pairs: list[dict] = []
@@ -254,6 +356,25 @@ def build_pairs() -> list[dict]:
         add(f"what is {term}?", definition)
     for q, a in YES_NO:
         add(q, a)
+
+    for country, city in MORE_CAPITALS:
+        add(f"what is the capital of {country}?", f"{city}.")
+        add(f"capital of {country}?", f"{city}.")
+    for q, a in MORE_FACTS:
+        add(q, a)
+    for word in MORE_SPELL:
+        add(f"spell {word}", " ".join(word))
+    for term, definition in MORE_DEFINE:
+        add(f"what is {term}?", definition)
+    for a in range(13, 21):
+        for b in range(0, 21):
+            add(f"what is {a} plus {b}?", f"{a + b}.")
+    for a in range(0, 21):
+        for b in range(0, a + 1):
+            add(f"what is {a} minus {b}?", f"{a - b}.")
+    for a in range(1, 11):
+        for b in range(1, 11):
+            add(f"what is {a} times {b}?", f"{a * b}.")
 
     add("what is your favorite color?", "I like pistachio green.")
     add("what is 2 times 3?", "6.")
