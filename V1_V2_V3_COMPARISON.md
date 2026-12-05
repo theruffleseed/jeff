@@ -1,5 +1,8 @@
 # V1 / V2 / V3 Audit Comparison
 
+> Historical: this V1–V3 report is superseded by `V1_V2_V3_V4_COMPARISON.md`,
+> which adds V4 using the same harness.
+
 Generated from `scripts/audit_eval.py` records. Missing measurements are shown as `—`. The V3 row uses the final checkpoint; the best checkpoint is compared in `V3_AUDIT.md`.
 
 ## Results

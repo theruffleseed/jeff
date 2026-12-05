@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Build the V1/V2/V3 comparison from audit JSON records.
+"""Build the V1/V2/V3/V4 comparison from audit JSON records.
 
-The report never invents a missing measurement. V3 remains "pending" until its
-audit JSON exists.
+The report never invents a missing measurement. Missing records are shown as
+"pending". V4 is included only when its audit record exists.
 """
 
 from __future__ import annotations
@@ -32,26 +32,35 @@ def short_hash(value: str | None) -> str:
     return value[:12]
 
 
+def bpb(record: dict | None, split: str) -> float | None:
+    if not record:
+        return None
+    return record.get("splits", {}).get(split, {}).get("bits_per_byte")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--v1", default=str(REPO / "runs" / "audit_v1.json"))
     parser.add_argument("--v2", default=str(REPO / "runs" / "audit_v2.json"))
     parser.add_argument("--v3", default=str(REPO / "runs" / "audit_v3.json"))
-    parser.add_argument("--output", default=str(REPO / "V1_V2_V3_COMPARISON.md"))
+    parser.add_argument("--v4", default=str(REPO / "runs" / "audit_v4.json"))
+    parser.add_argument("--output", default=str(REPO / "V1_V2_V3_V4_COMPARISON.md"))
     args = parser.parse_args()
 
     records = {
         "V1": load(Path(args.v1)),
         "V2": load(Path(args.v2)),
         "V3": load(Path(args.v3)),
+        "V4": load(Path(args.v4)),
     }
+    labels = [label for label in ("V1", "V2", "V3", "V4") if records[label] is not None]
 
     lines = [
-        "# V1 / V2 / V3 Audit Comparison",
+        "# V1 / V2 / V3 / V4 Audit Comparison",
         "",
         "Generated from `scripts/audit_eval.py` records. Missing measurements are "
-        "shown as `—`. The V3 row uses the final checkpoint; the best checkpoint "
-        "is compared in `V3_AUDIT.md`.",
+        "shown as `—`. Each row uses the final checkpoint; best checkpoints are "
+        "compared in the per-model audit notes.",
         "",
         "## Results",
         "",
@@ -59,7 +68,7 @@ def main() -> None:
         "|---|---:|---:|---:|---:|---:|---:|",
     ]
 
-    for label in ("V1", "V2", "V3"):
+    for label in ("V1", "V2", "V3", "V4"):
         record = records[label]
         if record is None:
             lines.append(f"| {label} | pending | — | — | — | — | — |")
@@ -80,21 +89,27 @@ def main() -> None:
             )
         )
 
-    v2 = records["V2"]
-    v3 = records["V3"]
     lines += ["", "## Change"]
-    if v2 and v3:
+    newest = records.get("V4") or records.get("V3")
+    newest_label = "V4" if records.get("V4") else "V3"
+    comparisons = [("V3", "V2"), ("V4", "V3"), ("V4", "V2")] if records.get("V4") else [("V3", "V2")]
+    wrote = False
+    for after_label, before_label in comparisons:
+        after = records[after_label]
+        before = records[before_label]
+        if not after or not before:
+            continue
         for split in ("validation", "test"):
-            before = v2.get("splits", {}).get(split, {}).get("bits_per_byte")
-            after = v3.get("splits", {}).get(split, {}).get("bits_per_byte")
-            if before is not None and after is not None:
-                delta = after - before
+            a = bpb(after, split)
+            b = bpb(before, split)
+            if a is not None and b is not None:
                 lines.append(
-                    f"- {split.capitalize()}: V3 is {delta:+.4f} BPB versus V2 "
-                    f"({after:.4f} versus {before:.4f})."
+                    f"- {split.capitalize()}: {after_label} is {a - b:+.4f} BPB versus "
+                    f"{before_label} ({a:.4f} versus {b:.4f})."
                 )
-    else:
-        lines.append("- V3 delta pending.")
+                wrote = True
+    if not wrote:
+        lines.append(f"- {newest_label} delta pending.")
 
     lines += [
         "",
@@ -111,7 +126,7 @@ def main() -> None:
         "## Dataset and tokenizer caveats",
         "",
         "- V1 uses `data/wikitext103/bpe` and its own BPE tokenizer.",
-        "- V2 and V3 use `data/wikitext103_full` and the full-corpus BPE tokenizer.",
+        "- V2, V3 and V4 use `data/wikitext103_full` and the full-corpus BPE tokenizer.",
         "- The underlying WikiText-103 validation and test documents are the same; "
         "BPB is the cross-tokenizer comparison metric.",
         "- V1's training split is a 5,000-document subset, so train BPB is not a "
@@ -125,12 +140,15 @@ def main() -> None:
         "|---|---:|---|---|---|---|",
     ]
 
-    for label in ("V1", "V2", "V3"):
+    commits = set()
+    for label in ("V1", "V2", "V3", "V4"):
         record = records[label]
         if record is None:
             lines.append(f"| {label} | pending | — | — | — | — |")
             continue
         git = record.get("git", {})
+        if git.get("commit"):
+            commits.add(git["commit"][:12])
         lines.append(
             "| {label} | {step} | `{ckpt}` | `{tok}` | `{commit}` | {dirty} |".format(
                 label=label,
@@ -142,18 +160,19 @@ def main() -> None:
             )
         )
 
+    commit_note = ", ".join(sorted(commits)) if commits else "n/a"
     lines += [
         "",
-        "`Dirty=True` means the worktree contained untracked audit/report files "
-        "when the measurement ran; the evaluation code was commit `951343a`.",
+        f"`Dirty=True` means the worktree contained untracked audit/report files "
+        f"when the measurement ran. Evaluation code commit(s): {commit_note}.",
         "",
         "## Source records",
         "",
-        f"- V1: `{args.v1}`",
-        f"- V2: `{args.v2}`",
-        f"- V3: `{args.v3}`",
-        "",
     ]
+    for label, path in (("V1", args.v1), ("V2", args.v2), ("V3", args.v3), ("V4", args.v4)):
+        if records[label] is not None:
+            lines.append(f"- {label}: `{path}`")
+    lines.append("")
 
     output = Path(args.output)
     output.write_text("\n".join(lines))

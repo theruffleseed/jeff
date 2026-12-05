@@ -1,5 +1,10 @@
 # V4 Training (baseline_full_v4)
 
+**Status: complete 2026-12-05.** Final checkpoint step 18,925; deterministic
+fixed-sample audit: validation BPB **1.3411**, test **1.3550** (V3 was 1.4731 /
+1.4858). See `V4_AUDIT.md` and `deploy/RELEASE-004.md`. V4 is frozen but **not
+promoted**.
+
 Started 2026-12-04 with explicit owner approval. V3 artifacts are untouched.
 
 | Field | Value |
