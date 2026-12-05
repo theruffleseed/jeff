@@ -1,7 +1,8 @@
 # V4 Audit
 
-Status: complete and frozen. **Not promoted.** The live app still serves
-`Jeff-LLM-003` (V3). Promotion requires an explicit owner decision.
+Status: complete, frozen, and promoted as `Jeff-LLM-004` with explicit owner
+approval. Starting a new training run or changing the model again still
+requires owner approval.
 
 V4 is the fourth Jeff-LLM baseline: the same 5.84M-parameter decoder trained for
 18,925 steps (~1 full epoch) on WikiText-103. This document records the final
@@ -135,5 +136,7 @@ Full checksums are in `artifacts/release_v4/SHA256SUMS`; the manifest is
 
 ## Promotion
 
-V4 is frozen and audited, not promoted. The live app still serves `Jeff-LLM-003`.
-Promoting V4 is a separate owner decision.
+V4 is frozen, audited, and promoted with explicit owner approval. The live app
+now serves the final checkpoint as `Jeff-LLM-004`; the promotion is recorded in
+`deploy/RELEASE-004.md`. Starting a new run or changing the model again still
+requires owner approval.

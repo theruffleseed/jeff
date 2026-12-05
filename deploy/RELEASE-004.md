@@ -1,9 +1,9 @@
 # Model Release Record
 
-## Jeff-LLM-004 (baseline_full_v4) - frozen 2026-12-05
+## Jeff-LLM-004 (baseline_full_v4) - promoted 2026-12-05
 
-**Decision:** audited and frozen. **Not promoted.** The live site still serves
-Jeff-LLM-003. Promotion requires an explicit owner decision.
+**Decision:** owner-approved promotion of the final checkpoint. The live site
+now serves Jeff-LLM-004.
 
 ### Identity
 
@@ -74,11 +74,33 @@ V4 is **-0.1321 validation BPB** and **-0.1308 test BPB** versus V3.
   service sweep at 2026-12-05 06:12 and recovered by resuming from step 14,600
   after auto-resume was added to the launcher.
 
-### Promotion note
+### Deployment
 
-Nothing was deployed, so there is nothing to roll back. If the owner later
-approves promotion, back up the current live model first and follow the V3
-promotion/rollback steps.
+| Item | Value |
+|---|---|
+| Deployed | 2026-12-05T14:31Z |
+| Server path | `/home/jeff/app/model.safetensors` |
+| Deployed model SHA-256 | `749b3de366c591474b946f4e3c1d90b97107f287eddf71dca4997647638a218a` (matches the frozen export) |
+| Model name | `Jeff-LLM-004` (service `--model-name`) |
+| Registry | `/home/jeff/app/models.json` current = `baseline-full-v4` |
+| Predecessor backup | `/home/jeff/app/backups/v3-20261205T143101Z/` |
+
+Verification performed on the deployed files: the swapped model hash matches
+the frozen export, the service is active, `/health` reports `Jeff-LLM-004`, and
+the runtime reproduces the reference output exactly on prompt `The` for 20
+greedy tokens.
+
+### Rollback
+
+```bash
+ssh jeff-live
+sudo systemctl stop jeff
+sudo cp -p /home/jeff/app/backups/v3-20261205T143101Z/* /home/jeff/app/
+sudo chown jeff:jeff /home/jeff/app/model.safetensors /home/jeff/app/config.json /home/jeff/app/tokenizer.json /home/jeff/app/models.json
+# restore --model-name Jeff-LLM-003 in /etc/systemd/system/jeff.service if needed
+sudo systemctl daemon-reload
+sudo systemctl start jeff
+```
 
 ### Known limitations
 
