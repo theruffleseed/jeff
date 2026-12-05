@@ -51,6 +51,7 @@ def main() -> None:
         prompt = PROMPT_TEMPLATE.format(instruction=instruction)
         ids = tokenizer.encode(prompt)
         ids = ids.ids if hasattr(ids, "ids") else ids
+        ids = [1] + ids
         input_ids = torch.tensor([ids], dtype=torch.long)
         output = model.generate(
             input_ids,

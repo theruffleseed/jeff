@@ -21,6 +21,7 @@ def main():
     parser.add_argument("--output-dir", default="artifacts/parity")
     parser.add_argument("--prompt", default="The")
     parser.add_argument("--max-tokens", type=int, default=20)
+    parser.add_argument("--chat-template", action="store_true")
     args = parser.parse_args()
 
     output_dir = Path(args.output_dir)
@@ -61,8 +62,15 @@ def main():
     model.eval()
 
     tokenizer = load_tokenizer(args.tokenizer)
-    encoded = tokenizer.encode(args.prompt)
+    text = (
+        f"### Instruction:\n{args.prompt}\n### Response:\n"
+        if args.chat_template
+        else args.prompt
+    )
+    encoded = tokenizer.encode(text)
     ids = encoded.ids if hasattr(encoded, "ids") else encoded
+    if args.chat_template:
+        ids = [1] + ids
     idx = torch.tensor([ids], dtype=torch.long)
 
     torch.manual_seed(42)
@@ -73,13 +81,16 @@ def main():
             context = output[:, -model_config.context_length:]
             logits, _ = model(context)
             next_id = logits[:, -1, :].argmax(dim=-1, keepdim=True)
+            if int(next_id.item()) == 2:
+                break
             output = torch.cat([output, next_id], dim=1)
 
     reference = {
         "prompt": args.prompt,
+        "chat_template": args.chat_template,
         "prompt_ids": ids,
         "output_ids": output[0].tolist(),
-        "output_text": tokenizer.decode(output[0].tolist()),
+        "output_text": tokenizer.decode(output[0].tolist(), skip_special_tokens=True),
     }
     (output_dir / "reference.json").write_text(json.dumps(reference, indent=2))
     print(f"Reference: {reference['output_text']}")

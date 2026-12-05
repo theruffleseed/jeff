@@ -54,6 +54,7 @@ pub struct ServerState {
     pub sessions: Sessions,
     pub telemetry: Mutex<Telemetry>,
     pub started_at: Instant,
+    pub chat_template: bool,
 }
 
 /// Live inference telemetry shared across request threads.
@@ -79,6 +80,7 @@ impl ServerState {
         parameter_count: usize,
         tokenizer_name: String,
         credentials: Credentials,
+        chat_template: bool,
     ) -> Self {
         Self {
             model,
@@ -90,8 +92,29 @@ impl ServerState {
             sessions: Sessions::new(SESSION_TTL_SECS),
             telemetry: Mutex::new(Telemetry::default()),
             started_at: Instant::now(),
+            chat_template,
         }
     }
+}
+
+const EOS_ID: u32 = 2;
+
+/// Encode a prompt, applying the SFT chat template and BOS when enabled.
+fn encode_prompt_ids(state: &ServerState, prompt: &str) -> Result<Vec<u32>> {
+    let text = if state.chat_template {
+        format!("### Instruction:\n{prompt}\n### Response:\n")
+    } else {
+        prompt.to_string()
+    };
+    let encoding = state
+        .tokenizer
+        .encode(text.as_str(), false)
+        .map_err(|e| anyhow::anyhow!("encode: {e}"))?;
+    let mut ids = encoding.get_ids().to_vec();
+    if state.chat_template {
+        ids.insert(0, 1); // BOS, matching SFT training examples
+    }
+    Ok(ids)
 }
 
 fn now_epoch() -> u64 {
@@ -648,11 +671,7 @@ fn decode_ids(state: &ServerState, ids: &[u32]) -> String {
 
 fn generate(state: &ServerState, req: &GenerateRequest) -> Result<GenerateResponse> {
     let start = Instant::now();
-    let encoding = state
-        .tokenizer
-        .encode(req.prompt.as_str(), false)
-        .map_err(|e| anyhow::anyhow!("encode: {e}"))?;
-    let mut tokens: Vec<u32> = encoding.get_ids().to_vec();
+    let mut tokens = encode_prompt_ids(state, req.prompt.as_str())?;
     if tokens.is_empty() {
         tokens.push(1);
     }
@@ -681,6 +700,9 @@ fn generate(state: &ServerState, req: &GenerateRequest) -> Result<GenerateRespon
             }
         };
         let next = sample_token(&logits, temperature, top_k, &mut rng);
+        if next == EOS_ID {
+            break;
+        }
         tokens.push(next);
         mark_inference_progress(
             state,
@@ -704,11 +726,7 @@ fn generate_stream(
     req: &GenerateRequest,
 ) -> Result<()> {
     let start = Instant::now();
-    let encoding = state
-        .tokenizer
-        .encode(req.prompt.as_str(), false)
-        .map_err(|e| anyhow::anyhow!("encode: {e}"))?;
-    let mut tokens: Vec<u32> = encoding.get_ids().to_vec();
+    let mut tokens = encode_prompt_ids(state, req.prompt.as_str())?;
     if tokens.is_empty() {
         tokens.push(1);
     }
@@ -745,6 +763,9 @@ fn generate_stream(
             }
         };
         let next = sample_token(&logits, temperature, top_k, &mut rng);
+        if next == EOS_ID {
+            break;
+        }
         tokens.push(next);
         sent += 1;
 

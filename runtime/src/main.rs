@@ -57,6 +57,10 @@ struct Args {
     #[arg(long, default_value = "Jeff-LLM-002")]
     model_name: String,
 
+    /// Wrap prompts in the SFT chat template and prepend BOS.
+    #[arg(long)]
+    chat_template: bool,
+
     /// Start HTTP test server on this port (0 = disabled)
     #[arg(long, default_value_t = 0)]
     serve: u16,
@@ -108,18 +112,27 @@ fn main() -> Result<()> {
             param_count,
             "bpe-4096".into(),
             credentials,
+            args.chat_template,
         ));
         return server::run_server(state, args.serve);
     }
 
-    // Encode prompt
+    // Encode prompt (apply the SFT chat template when requested)
+    let prompt_text = if args.chat_template {
+        format!("### Instruction:\n{}\n### Response:\n", args.prompt)
+    } else {
+        args.prompt.clone()
+    };
     let encoding = tokenizer
-        .encode(args.prompt.as_str(), false)
+        .encode(prompt_text.as_str(), false)
         .map_err(|e| anyhow::anyhow!("encode error: {e}"))?;
-    let ids = encoding.get_ids();
+    let mut ids = encoding.get_ids().to_vec();
+    if args.chat_template {
+        ids.insert(0, 1);
+    }
     println!("Prompt tokens: {:?}", ids);
 
-    let input = Tensor::new(ids, &device)?.unsqueeze(0)?;
+    let input = Tensor::new(ids.as_slice(), &device)?.unsqueeze(0)?;
     let output = model.generate(
         &input,
         args.max_tokens,
@@ -129,6 +142,7 @@ fn main() -> Result<()> {
         } else {
             None
         },
+        Some(2),
     )?;
 
     let output_ids = output.squeeze(0)?.to_vec1::<u32>()?;

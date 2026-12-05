@@ -1,9 +1,26 @@
 {
-  "current": "baseline-full-v4",
+  "current": "baseline-full-v4-sft",
   "models": [
     {
-      "id": "baseline-full-v4",
+      "id": "baseline-full-v4-sft",
       "status": "live",
+      "run": "sft_v4_masked",
+      "base": "baseline_full_v4",
+      "parameters": 5839360,
+      "step": 19325,
+      "tokenizer": "bpe",
+      "chat_template": true,
+      "train_bpb": null,
+      "val_bpb": null,
+      "test_bpb": null,
+      "sft_train_loss": 0.4122,
+      "sft_val_loss": 1.0354,
+      "sft_val_token_accuracy": 0.7558,
+      "source": "artifacts/release_sft"
+    },
+    {
+      "id": "baseline-full-v4",
+      "status": "archived",
       "run": "baseline_full_v4",
       "parameters": 5839360,
       "training_tokens": 155033600,

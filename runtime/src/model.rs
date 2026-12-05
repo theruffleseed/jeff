@@ -191,6 +191,7 @@ impl TinyTransformer {
         max_new_tokens: usize,
         temperature: f64,
         top_k: Option<usize>,
+        eos_id: Option<u32>,
     ) -> Result<Tensor> {
         let mut tokens = idx.clone();
         for _ in 0..max_new_tokens {
@@ -219,6 +220,12 @@ impl TinyTransformer {
             };
 
             let next = next.unsqueeze(1)?;
+            if let Some(eos) = eos_id {
+                let next_ids = next.squeeze(1)?.to_vec1::<u32>()?;
+                if next_ids.iter().all(|&id| id == eos) {
+                    break;
+                }
+            }
             tokens = Tensor::cat(&[&tokens, &next], 1)?;
         }
         Ok(tokens)

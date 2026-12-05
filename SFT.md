@@ -1,6 +1,8 @@
 # SFT (instruction tuning) for Jeff
 
-Status: first SFT complete and evaluated locally. **Not deployed.**
+Status: first SFT complete, evaluated, and **deployed** as `Jeff-LLM-004-sft`
+with the runtime chat template. It is a small, explicitly limited "toy
+assistant" experiment, not a general assistant.
 
 ## Goal
 
